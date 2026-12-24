@@ -445,6 +445,6 @@ pubspec=Path("pubspec.yaml")
 p=pubspec.read_text()
 if "  http:" not in p:
     p=p.replace("dependencies:\n","dependencies:\n  http: ^1.2.2\n  package_info_plus: ^8.0.2\n  url_launcher: ^6.3.1\n",1)
-p=re.sub(r"(?m)^version:.*$","version: 1.0.1+2",p,count=1)
+p=re.sub(r"(?m)^version:.*$","version: 1.0.2+3",p,count=1)
 pubspec.write_text(p)
 main.write_text(s)
