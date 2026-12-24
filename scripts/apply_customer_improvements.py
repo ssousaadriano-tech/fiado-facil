@@ -31,17 +31,14 @@ class CustomersPage extends StatelessWidget {
         title: Text(c.name),
         subtitle: Text('${c.phone.isEmpty ? "Sem WhatsApp cadastrado" : c.phone} - Saldo em aberto: ${money.format(balance)}'),
         isThreeLine: true,
-        trailing: PopupMenuButton<String>(
-          tooltip: 'Opções do cliente',
-          onSelected: (value) async {
-            if (value == 'delete') await _confirmDeleteCustomer(context, store, c, balance);
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(value: 'delete', child: Row(children: [
-              Icon(Icons.delete_outline, color: Colors.red), SizedBox(width: 8), Text('Excluir cliente'),
-            ])),
-          ],
-        ),
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          Text(money.format(balance), style: const TextStyle(fontWeight: FontWeight.w600)),
+          IconButton(
+            tooltip: 'Excluir cliente',
+            icon: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+            onPressed: () => _confirmDeleteCustomer(context, store, c, balance),
+          ),
+        ]),
         onTap: () => showDialog(context: context, builder: (_) => AlertDialog(
           title: Text(c.name),
           content: Text('WhatsApp / telefone: ${c.phone.isEmpty ? "Não cadastrado" : c.phone} - Saldo em aberto: ${money.format(balance)}'),
