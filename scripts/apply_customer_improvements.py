@@ -219,7 +219,7 @@ class _FiadoUpdateCheckerState extends State<FiadoUpdateChecker> {
             ]),
           ]),
         )),
-      ),
+      )),
   ]);
 }
 '''
