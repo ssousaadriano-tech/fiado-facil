@@ -38,6 +38,10 @@ jobs:
               print(source[max(0,m.start()-500):min(len(source),m.end()+900)])
           PY
 
+      - name: Stop after source inspection
+        if: "startsWith(github.event.head_commit.message, 'Inspect')"
+        run: exit 1
+
       - name: Apply customer management improvements
         run: python3 scripts/apply_customer_improvements.py
 
