@@ -70,8 +70,12 @@ Future<void> _confirmDeleteCustomer(BuildContext context, AppStore store, Custom
     ],
   ));
   if (ok == true) {
-    store.deleteCustomer(customer.id);
-    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cliente e fiados vinculados excluídos.')));
+    final deleted = store.deleteCustomer(customer.id);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(deleted
+        ? 'Cliente excluído. O histórico financeiro foi preservado.'
+        : 'Não é possível excluir: este cliente possui fiados vinculados. O histórico foi preservado.'),
+    ));
   }
 }
 '''
@@ -93,6 +97,14 @@ Future<void> _addCustomer(BuildContext context, AppStore store) async {
 
       // Alguns aparelhos retornam apenas o registro básico; recarrega os campos
       // para garantir nome e telefones antes de preencher o cadastro.
+      final allowed = await FlutterContacts.requestPermission(readonly: true);
+      if (!allowed) {
+        if (dialogContext.mounted) {
+          ScaffoldMessenger.of(dialogContext).showSnackBar(
+            const SnackBar(content: Text('Permita o acesso aos contatos para preencher os dados.')));
+        }
+        return;
+      }
       final Contact? fullContact = await FlutterContacts.getContact(selected.id);
       final contact = fullContact ?? selected;
       if (contact.phones.isEmpty) {
@@ -165,6 +177,14 @@ Future<void> _addDebt(BuildContext context, AppStore store) async {
     try {
       final Contact? selected = await FlutterContacts.openExternalPick();
       if (!dialogContext.mounted || selected == null) return;
+      final allowed = await FlutterContacts.requestPermission(readonly: true);
+      if (!allowed) {
+        if (dialogContext.mounted) {
+          ScaffoldMessenger.of(dialogContext).showSnackBar(
+            const SnackBar(content: Text('Permita o acesso aos contatos para preencher os dados.')));
+        }
+        return;
+      }
       final Contact? fullContact = await FlutterContacts.getContact(selected.id);
       final contact = fullContact ?? selected;
       if (contact.phones.isEmpty) {
@@ -226,10 +246,11 @@ if count != 1: raise SystemExit("Não foi possível atualizar o formulário Novo
 # Never delete debt history. A customer can be deleted only when no debt
 # records are linked; otherwise the user receives a clear explanation.
 s = s.replace(
-'''  void deleteCustomer(String customerId) {
+'''  bool deleteCustomer(String customerId) {
+    if (debts.any((d) => d.customerId == customerId)) return false;
     customers.removeWhere((c) => c.id == customerId);
-    debts.removeWhere((d) => d.customerId == customerId);
     save();
+    return true;
   }''',
 '''  bool deleteCustomer(String customerId) {
     if (debts.any((d) => d.customerId == customerId)) return false;
