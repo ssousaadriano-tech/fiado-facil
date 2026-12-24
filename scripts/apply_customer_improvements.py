@@ -185,7 +185,7 @@ Future<void> _confirmDeleteDebt(BuildContext context, AppStore store, Debt debt)
 '''
 s, debt_count = re.subn(
     r'class DebtsPage extends StatelessWidget \{.*?(?=\nclass ToolsPage extends StatefulWidget \{)',
-    debts_page,
+    lambda match: debts_page,
     s,
     count=1,
     flags=re.S,
