@@ -20,6 +20,18 @@ jobs:
           base64 -d .bootstrap/fiado_facil.zip.b64 > /tmp/fiado_facil.zip
           unzip -o /tmp/fiado_facil.zip -d .
 
+      - name: Patch prototype compile issues
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("lib/main.dart")
+          s = p.read_text()
+          s = s.replace(chr(92) + "n              final c", "\n              final c")
+          s = s.replace("VoidCallback changed) => Padding(", "[VoidCallback? changed]) => Padding(")
+          s = s.replace("onChanged: (_) => changed()));", "onChanged: (_) => changed?.call()));")
+          p.write_text(s)
+          PY
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
