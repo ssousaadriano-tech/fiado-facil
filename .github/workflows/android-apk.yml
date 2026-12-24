@@ -39,7 +39,7 @@ jobs:
           PY
 
       - name: Stop after source inspection
-        if: "startsWith(github.event.head_commit.message, 'Inspect')"
+        if: true
         run: exit 1
 
       - name: Apply customer management improvements
