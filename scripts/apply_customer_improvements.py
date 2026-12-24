@@ -71,15 +71,18 @@ class CustomersPage extends StatelessWidget {
 
 Future<void> _confirmDeleteCustomer(BuildContext context, AppStore store, Customer customer, double balance) async {
   final linkedDebts = store.debts.where((d) => d.customerId == customer.id).length;
+  final canDelete = linkedDebts == 0;
   final ok = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
-    title: const Text('Excluir cliente?'),
-    content: Text('Deseja excluir ${customer.name}? Esta ação também apagará ${linkedDebts} fiado(s) vinculado(s), incluindo o saldo de ${money.format(balance)}. Não será possível desfazer.'),
+    title: Text(canDelete ? 'Excluir cliente?' : 'Cliente possui fiados'),
+    content: Text(canDelete
+      ? 'Deseja excluir ${customer.name}? Não será possível desfazer.'
+      : 'Não é possível excluir ${customer.name} porque existem ${linkedDebts} fiado(s) vinculado(s), com saldo de ${money.format(balance)}. Exclua ou quite os fiados individualmente para preservar o histórico financeiro.'),
     actions: [
-      TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancelar')),
-      FilledButton.tonal(
+      TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(canDelete ? 'Cancelar' : 'Fechar')),
+      if (canDelete) FilledButton.tonal(
         style: FilledButton.styleFrom(foregroundColor: Colors.red),
         onPressed: () => Navigator.pop(dialogContext, true),
-        child: const Text('Excluir tudo'),
+        child: const Text('Excluir cliente'),
       ),
     ],
   ));
