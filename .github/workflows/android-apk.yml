@@ -20,17 +20,8 @@ jobs:
           base64 -d .bootstrap/fiado_facil.zip.b64 > /tmp/fiado_facil.zip
           unzip -o /tmp/fiado_facil.zip -d .
 
-      - name: Patch prototype compile issues
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("lib/main.dart")
-          s = p.read_text()
-          s = s.replace(chr(92) + "n              final c", "\n              final c")
-          s = s.replace("VoidCallback changed) => Padding(", "[VoidCallback? changed]) => Padding(")
-          s = s.replace("onChanged: (_) => changed()));", "onChanged: (_) => changed?.call()));")
-          p.write_text(s)
-          PY
+      - name: Apply customer management improvements
+        run: python3 scripts/apply_customer_improvements.py
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -40,6 +31,18 @@ jobs:
 
       - name: Generate Android and iOS platform folders
         run: flutter create --platforms=android,ios --project-name fiado_facil --org com.fiadofacil .
+
+      - name: Add Android contacts permission
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          permission = '<uses-permission android:name="android.permission.READ_CONTACTS" />'
+          if permission not in s:
+              s = s.replace('<application', permission + '\\n    <application', 1)
+          p.write_text(s)
+          PY
 
       - name: Install dependencies
         run: flutter pub get
