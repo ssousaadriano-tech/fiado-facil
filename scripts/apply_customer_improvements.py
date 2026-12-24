@@ -86,51 +86,29 @@ Future<void> _addCustomer(BuildContext context, AppStore store) async {
 
   Future<void> chooseContact(BuildContext dialogContext, StateSetter setDialogState) async {
     try {
-      final granted = await FlutterContacts.requestPermission(readonly: true);
-      if (!granted) {
-        if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Permita o acesso aos contatos para escolher um WhatsApp.')));
+      // Abre o seletor nativo do Android/iOS, em vez de tentar listar os contatos
+      // dentro do aplicativo. O próprio sistema apresenta a agenda ao usuário.
+      final Contact? selected = await FlutterContacts.openExternalPick();
+      if (!dialogContext.mounted || selected == null) return;
+
+      // Alguns aparelhos retornam apenas o registro básico; recarrega os campos
+      // para garantir nome e telefones antes de preencher o cadastro.
+      final Contact? fullContact = await FlutterContacts.getContact(selected.id);
+      final contact = fullContact ?? selected;
+      if (contact.phones.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Esse contato não tem telefone cadastrado. Escolha outro contato.')));
         return;
       }
-      final contacts = await FlutterContacts.getContacts(withProperties: true);
-      final withPhone = contacts.where((contact) => contact.phones.isNotEmpty).toList()
-        ..sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
-      if (!dialogContext.mounted) return;
-      if (withPhone.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nenhum contato com telefone foi encontrado.')));
-        return;
+      setDialogState(() {
+        name.text = contact.displayName;
+        phone.text = contact.phones.first.number;
+      });
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Não foi possível abrir os contatos do celular: $error')));
       }
-      final selected = await showModalBottomSheet<Contact>(
-        context: dialogContext,
-        isScrollControlled: true,
-        builder: (sheetContext) => SafeArea(child: SizedBox(
-          height: MediaQuery.of(sheetContext).size.height * .75,
-          child: Column(children: [
-            const Padding(padding: EdgeInsets.all(16), child: Text('Escolher dos contatos', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
-            Expanded(child: ListView.builder(
-              itemCount: withPhone.length,
-              itemBuilder: (_, i) {
-                final contact = withPhone[i];
-                return ListTile(
-                  leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-                  title: Text(contact.displayName.isEmpty ? 'Contato sem nome' : contact.displayName),
-                  subtitle: Text(contact.phones.first.number),
-                  onTap: () => Navigator.pop(sheetContext, contact),
-                );
-              },
-            )),
-          ]),
-        )),
-      );
-      if (selected != null) {
-        setDialogState(() {
-          name.text = selected.displayName;
-          phone.text = selected.phones.first.number;
-        });
-      }
-    } catch (_) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Não foi possível acessar os contatos. Verifique a permissão do aplicativo.')));
     }
   }
 
