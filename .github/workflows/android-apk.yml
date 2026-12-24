@@ -26,7 +26,7 @@ jobs:
           from pathlib import Path
           import re
           source = Path("lib/main.dart").read_text()
-          matches = list(re.finditer(r"(?m)^class\\s+DebtsPage\\b", source))
+          matches = list(re.finditer(r"(?m)^class\s+DebtsPage\b", source))
           print("DebtsPage matches:", len(matches))
           for match in matches:
               end = min(len(source), match.start() + 26000)
@@ -69,7 +69,7 @@ jobs:
         run: flutter build apk --release
 
       - name: Publish latest APK for in-app updates
-        if: "!startsWith(github.event.head_commit.message, 'Inspect debts screen source')"
+        if: "!contains(github.event.head_commit.message, 'Inspect')"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
