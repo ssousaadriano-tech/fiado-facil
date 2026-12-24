@@ -36,6 +36,11 @@ jobs:
           print("===== CONTACT PICKER REFERENCES =====")
           for m in re.finditer(r"openExternalPick|FlutterContacts|getContact|requestPermission", source):
               print(source[max(0,m.start()-500):min(len(source),m.end()+900)])
+          for term in ["class AppStore", "class Debt", "class Customer"]:
+              pos = source.find(term)
+              if pos >= 0:
+                  print("===== SOURCE AROUND " + term + " =====")
+                  print(source[pos:min(len(source), pos + 11000)])
           PY
 
       - name: Stop after source inspection
