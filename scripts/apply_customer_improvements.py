@@ -17,6 +17,20 @@ if "void deleteCustomer(String customerId)" not in s:
         "  void pay(Debt debt, double amount) {\n    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();\n    save();\n  }\n\n  void deleteCustomer(String customerId) {\n    customers.removeWhere((c) => c.id == customerId);\n    debts.removeWhere((d) => d.customerId == customerId);\n    save();\n  }"
     )
 
+s = s.replace(
+    """  void deleteCustomer(String customerId) {
+    customers.removeWhere((c) => c.id == customerId);
+    debts.removeWhere((d) => d.customerId == customerId);
+    save();
+  }""",
+    """  bool deleteCustomer(String customerId) {
+    if (debts.any((d) => d.customerId == customerId)) return false;
+    customers.removeWhere((c) => c.id == customerId);
+    save();
+    return true;
+  }"""
+)
+
 customers_page = r'''
 class CustomersPage extends StatelessWidget {
   const CustomersPage({super.key, required this.store});
