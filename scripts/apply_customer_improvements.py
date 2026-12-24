@@ -156,3 +156,79 @@ if "flutter_contacts:" not in p:
     p = p.replace("  shared_preferences: ^2.2.3", "  shared_preferences: ^2.2.3\n  flutter_contacts: ^1.1.9+2")
 pubspec.write_text(p)
 print("Tela de clientes e seleção de contatos atualizadas.")
+
+
+# In-app update checker.
+s = s.replace("import 'package:flutter/material.dart';",
+"import 'package:flutter/material.dart';\nimport 'dart:convert';\nimport 'package:http/http.dart' as http;\nimport 'package:package_info_plus/package_info_plus.dart';\nimport 'package:url_launcher/url_launcher.dart';")
+if "class FiadoUpdateChecker" not in s:
+    s += r'''
+
+class FiadoUpdateChecker extends StatefulWidget {
+  const FiadoUpdateChecker({super.key, required this.child});
+  final Widget child;
+  @override
+  State<FiadoUpdateChecker> createState() => _FiadoUpdateCheckerState();
+}
+class _FiadoUpdateCheckerState extends State<FiadoUpdateChecker> {
+  String? _downloadUrl;
+  String? _latestVersion;
+  @override
+  void initState() { super.initState(); _checkForUpdate(); }
+  Future<void> _checkForUpdate() async {
+    try {
+      final response = await http.get(Uri.parse('https://raw.githubusercontent.com/ssousaadriano-tech/fiado-facil/main/update.json')).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) return;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final info = await PackageInfo.fromPlatform();
+      final latest = (data['version'] ?? '').toString();
+      final url = (data['apk_url'] ?? '').toString();
+      int compare(String a, String b) {
+        final aa = a.split('.').map((v) => int.tryParse(v) ?? 0).toList();
+        final bb = b.split('.').map((v) => int.tryParse(v) ?? 0).toList();
+        for (var i = 0; i < (aa.length > bb.length ? aa.length : bb.length); i++) {
+          final x = i < aa.length ? aa[i] : 0, y = i < bb.length ? bb[i] : 0;
+          if (x != y) return x.compareTo(y);
+        }
+        return 0;
+      }
+      if (mounted && latest.isNotEmpty && url.startsWith('https://') && compare(latest, info.version) > 0) {
+        setState(() { _latestVersion = latest; _downloadUrl = url; });
+      }
+    } catch (_) {}
+  }
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+    widget.child,
+    if (_downloadUrl != null) Positioned(left: 12, right: 12, bottom: 12,
+      child: SafeArea(child: Material(elevation: 8, borderRadius: BorderRadius.circular(16),
+        color: Theme.of(context).colorScheme.surface,
+        child: Padding(padding: const EdgeInsets.all(14),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Nova versão disponível', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: 4),
+            Text('Fiado Fácil \${_latestVersion} está disponível. Atualize para receber melhorias.'),
+            const SizedBox(height: 10),
+            Row(children: [
+              TextButton(onPressed: () => setState(() => _downloadUrl = null), child: const Text('Depois')),
+              const Spacer(),
+              FilledButton.icon(onPressed: () async {
+                final uri = Uri.tryParse(_downloadUrl!);
+                if (uri != null) await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }, icon: const Icon(Icons.download), label: const Text('Atualizar agora')),
+            ]),
+          ]),
+        )),
+      ),
+  ]);
+}
+'''
+    s,n=re.subn(r"MaterialApp\(","MaterialApp(\n      builder: (context, child) => FiadoUpdateChecker(child: child ?? const SizedBox.shrink()),",s,count=1)
+    if n!=1: raise SystemExit("MaterialApp não localizado para adicionar a verificação.")
+pubspec=Path("pubspec.yaml")
+p=pubspec.read_text()
+if "  http:" not in p:
+    p=p.replace("dependencies:\n","dependencies:\n  http: ^1.2.2\n  package_info_plus: ^8.0.2\n  url_launcher: ^6.3.1\n",1)
+p=re.sub(r"(?m)^version:.*$","version: 1.0.1+2",p,count=1)
+pubspec.write_text(p)
+main.write_text(s)
