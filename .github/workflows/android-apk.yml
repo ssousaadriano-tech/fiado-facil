@@ -26,14 +26,16 @@ jobs:
           from pathlib import Path
           import re
           source = Path("lib/main.dart").read_text()
-          match = re.search(r"(?m)^class DebtsPage extends StatelessWidget\\s*\\{", source)
-          if not match:
-              raise SystemExit("DebtsPage not found")
-          next_class = re.search(r"(?m)^class \\w+", source[match.end():])
-          end = match.end() + next_class.start() if next_class else min(len(source), match.start() + 24000)
-          print("===== ORIGINAL DEBT SCREEN SOURCE START =====")
-          print(source[match.start():min(end, match.start() + 26000)])
-          print("===== ORIGINAL DEBT SCREEN SOURCE END =====")
+          matches = list(re.finditer(r"(?m)^class\\s+DebtsPage\\b", source))
+          print("DebtsPage matches:", len(matches))
+          for match in matches:
+              end = min(len(source), match.start() + 26000)
+              print("===== ORIGINAL DEBT SCREEN SOURCE START =====")
+              print(source[match.start():end])
+              print("===== ORIGINAL DEBT SCREEN SOURCE END =====")
+          print("===== CONTACT PICKER REFERENCES =====")
+          for m in re.finditer(r"openExternalPick|FlutterContacts|getContact|requestPermission", source):
+              print(source[max(0,m.start()-500):min(len(source),m.end()+900)])
           PY
 
       - name: Apply customer management improvements
