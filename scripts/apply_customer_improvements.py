@@ -3,10 +3,6 @@ import re
 
 main = Path("lib/main.dart")
 s = main.read_text()
-# Temporary source inspection for the debt-entry dialog.
-if "Future<void> _addDebt" in s:
-    start = s.index("Future<void> _addDebt")
-    print("DEBT_DIALOG_SOURCE_START\\n" + s[start:start+9000] + "\\nDEBT_DIALOG_SOURCE_END")
 s = s.replace(
     "import 'package:shared_preferences/shared_preferences.dart';",
     "import 'package:shared_preferences/shared_preferences.dart';\nimport 'package:flutter_contacts/flutter_contacts.dart';"
@@ -152,6 +148,109 @@ Future<void> _addCustomer(BuildContext context, AppStore store) async {
 s, count = re.subn(r'Future<void> _addCustomer\(BuildContext context, AppStore store\) async \{.*?(?=\nFuture<void> _addDebt\()', add_customer, s, count=1, flags=re.S)
 if count != 1:
     raise SystemExit("Não foi possível atualizar o cadastro de clientes.")
+
+# Add contact selection directly to the New Debt dialog. A selected contact
+# is matched by normalized phone; otherwise it is added as a new customer.
+debt_dialog = r'''
+Future<void> _addDebt(BuildContext context, AppStore store) async {
+  if (store.customers.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cadastre um cliente primeiro ou escolha um contato.')));
+  }
+  final description = TextEditingController(text: 'Compra');
+  final amount = TextEditingController();
+  String? customer = store.customers.isEmpty ? null : store.customers.first.id;
+  DateTime due = DateTime.now().add(const Duration(days: 7));
+
+  Future<void> chooseDebtContact(BuildContext dialogContext, StateSetter setDialog) async {
+    try {
+      final Contact? selected = await FlutterContacts.openExternalPick();
+      if (!dialogContext.mounted || selected == null) return;
+      final Contact? fullContact = await FlutterContacts.getContact(selected.id);
+      final contact = fullContact ?? selected;
+      if (contact.phones.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esse contato não tem telefone cadastrado.')));
+        return;
+      }
+      String normalize(String value) => value.replaceAll(RegExp(r'[^0-9]'), '');
+      final phone = contact.phones.first.number;
+      final normalizedPhone = normalize(phone);
+      var existing = store.customers.where((c) =>
+        normalizedPhone.isNotEmpty && normalize(c.phone) == normalizedPhone).toList();
+      if (existing.isNotEmpty) {
+        setDialog(() => customer = existing.first.id);
+      } else {
+        store.addCustomer(contact.displayName, phone);
+        if (store.customers.isNotEmpty) setDialog(() => customer = store.customers.last.id);
+      }
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível abrir os contatos: $error')));
+    }
+  }
+
+  final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
+    title: const Text('Novo fiado'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      DropdownButtonFormField<String>(
+        value: customer,
+        decoration: const InputDecoration(labelText: 'Cliente'),
+        items: store.customers.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name))).toList(),
+        onChanged: (v) { if (v != null) set(() => customer = v); }),
+      Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+        onPressed: () => chooseDebtContact(ctx, set),
+        icon: const Icon(Icons.contacts_outlined),
+        label: const Text('Buscar nos contatos do celular'),
+      )),
+      TextField(controller: description, decoration: const InputDecoration(labelText: 'Descrição')),
+      TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(labelText: 'Valor (R\$)')),
+      const SizedBox(height: 10),
+      Row(children: [const Text('Vencimento: '), TextButton(onPressed: () async {
+        final d = await showDatePicker(context: ctx, initialDate: due,
+          firstDate: DateTime.now().subtract(const Duration(days: 365)),
+          lastDate: DateTime.now().add(const Duration(days: 3650)));
+        if (d != null) set(() => due = d);
+      }, child: Text(dates.format(due)))])
+    ])),
+    actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+      FilledButton(onPressed: customer == null ? null : () => Navigator.pop(ctx, true), child: const Text('Salvar fiado'))])));
+  final value = double.tryParse(amount.text.replaceAll(',', '.')) ?? 0;
+  if (ok == true && customer != null && value > 0) store.addDebt(customer!, description.text.trim(), value, due);
+  description.dispose();
+  amount.dispose();
+}
+'''
+s, count = re.subn(r'Future<void> _addDebt\(BuildContext context, AppStore store\) async \{.*?(?=\nFuture<double\?> _amountDialog\()', debt_dialog, s, count=1, flags=re.S)
+if count != 1: raise SystemExit("Não foi possível atualizar o formulário Novo fiado.")
+
+# Never delete debt history. A customer can be deleted only when no debt
+# records are linked; otherwise the user receives a clear explanation.
+s = s.replace(
+'''  void deleteCustomer(String customerId) {
+    customers.removeWhere((c) => c.id == customerId);
+    debts.removeWhere((d) => d.customerId == customerId);
+    save();
+  }''',
+'''  bool deleteCustomer(String customerId) {
+    if (debts.any((d) => d.customerId == customerId)) return false;
+    customers.removeWhere((c) => c.id == customerId);
+    save();
+    return true;
+  }''')
+s = s.replace(
+'''  if (ok == true) {
+    store.deleteCustomer(customer.id);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cliente e fiados vinculados excluídos.')));
+  }''',
+'''  if (ok == true) {
+    final deleted = store.deleteCustomer(customer.id);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(deleted
+        ? 'Cliente excluído. O histórico financeiro foi preservado.'
+        : 'Não é possível excluir: este cliente possui fiados vinculados. O histórico foi preservado.'),
+    ));
+  }''')
+
 main.write_text(s)
 
 pubspec = Path("pubspec.yaml")
