@@ -3,6 +3,10 @@ import re
 
 main = Path("lib/main.dart")
 s = main.read_text()
+# Temporary source inspection for the debt-entry dialog.
+if "Future<void> _addDebt" in s:
+    start = s.index("Future<void> _addDebt")
+    print("DEBT_DIALOG_SOURCE_START\\n" + s[start:start+9000] + "\\nDEBT_DIALOG_SOURCE_END")
 s = s.replace(
     "import 'package:shared_preferences/shared_preferences.dart';",
     "import 'package:shared_preferences/shared_preferences.dart';\nimport 'package:flutter_contacts/flutter_contacts.dart';"
