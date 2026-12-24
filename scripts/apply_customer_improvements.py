@@ -14,7 +14,7 @@ s = s.replace("onChanged: (_) => changed()));", "onChanged: (_) => changed?.call
 if "void deleteCustomer(String customerId)" not in s:
     s = s.replace(
         "  void pay(Debt debt, double amount) {\n    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();\n    save();\n  }",
-        "  void pay(Debt debt, double amount) {\n    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();\n    save();\n  }\n\n  void deleteCustomer(String customerId) {\n    customers.removeWhere((c) => c.id == customerId);\n    debts.removeWhere((d) => d.customerId == customerId);\n    save();\n  }"
+        "  void pay(Debt debt, double amount) {\n    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();\n    save();\n  }\n\n  void deleteCustomer(String customerId) {\n    customers.removeWhere((c) => c.id == customerId);\n    debts.removeWhere((d) => d.customerId == customerId);\n    save();\n  }\n\n  void deleteDebt(String debtId) {\n    debts.removeWhere((d) => d.id == debtId);\n    save();\n  }"
     )
 
 s = s.replace(
@@ -100,6 +100,99 @@ s, count = re.subn(r'class CustomersPage extends StatelessWidget \{.*?(?=\nclass
 if count != 1:
     raise SystemExit("Não foi possível atualizar a tela de clientes.")
 
+
+debts_page = r'''
+class DebtsPage extends StatelessWidget {
+  const DebtsPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  Widget build(BuildContext context) {
+    final debts = [...store.debts]..sort((a, b) => a.due.compareTo(b.due));
+    if (debts.isEmpty) return const Center(child: Text('Nenhum fiado lançado.'));
+    return ListView(padding: const EdgeInsets.all(12), children: debts.map((d) {
+      final color = d.status == 'Vencido'
+          ? Colors.red
+          : d.status == 'Perto de vencer' ? Colors.orange : Colors.green;
+      return Card(color: Colors.white, child: ListTile(
+        leading: CircleAvatar(
+          backgroundColor: color.withOpacity(.12),
+          child: Icon(Icons.receipt_long, color: color),
+        ),
+        title: Text(store.customerName(d.customerId)),
+        subtitle: Text('\${d.description} • Vence \${dates.format(d.due)}\n\${d.status} • Saldo \${money.format(d.balance)}'),
+        isThreeLine: true,
+        trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          IconButton(
+            tooltip: 'Excluir fiado',
+            icon: const Icon(Icons.delete_outline, color: Colors.red),
+            onPressed: () => _confirmDeleteDebt(context, store, d),
+          ),
+          PopupMenuButton<String>(
+            onSelected: (v) async {
+              if (v == 'pay') {
+                final amount = await _amountDialog(context, 'Valor recebido', d.balance);
+                if (amount != null && amount > 0) store.pay(d, amount);
+              } else if (v == 'remind') {
+                final matches = store.customers.where((x) => x.id == d.customerId);
+                final c = matches.isEmpty ? null : matches.first;
+                if (c != null) _whatsAppPreview(context, c, d);
+              }
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'pay', child: Text('Registrar pagamento')),
+              PopupMenuItem(value: 'remind', child: Text('Preparar cobrança WhatsApp')),
+            ],
+          ),
+        ]),
+      ));
+    }).toList());
+  }
+}
+
+Future<void> _confirmDeleteDebt(BuildContext context, AppStore store, Debt debt) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Excluir fiado?'),
+      content: Text(
+        'Deseja excluir o fiado de \${store.customerName(debt.customerId)}: \${debt.description}? '
+        'Esta ação apagará somente este lançamento e o registro de pagamentos já feitos '
+        '(\${money.format(debt.paid)}). O cadastro do cliente e os outros fiados serão mantidos. '
+        'Não será possível desfazer.',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton.tonal(
+          style: FilledButton.styleFrom(foregroundColor: Colors.red),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('Excluir fiado'),
+        ),
+      ],
+    ),
+  );
+  if (ok == true) {
+    store.deleteDebt(debt.id);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Fiado excluído. Os outros registros foram mantidos.')),
+      );
+    }
+  }
+}
+'''
+s, debt_count = re.subn(
+    r'class DebtsPage extends StatelessWidget \{.*?(?=\nclass ToolsPage extends StatefulWidget \{)',
+    debts_page,
+    s,
+    count=1,
+    flags=re.S,
+)
+if debt_count != 1:
+    raise SystemExit("Não foi possível inserir a lixeira na tela de fiados.")
+
 add_customer = r'''
 Future<void> _addCustomer(BuildContext context, AppStore store) async {
   final name = TextEditingController();
@@ -114,16 +207,7 @@ Future<void> _addCustomer(BuildContext context, AppStore store) async {
 
       // Alguns aparelhos retornam apenas o registro básico; recarrega os campos
       // para garantir nome e telefones antes de preencher o cadastro.
-      final allowed = await FlutterContacts.requestPermission(readonly: true);
-      if (!allowed) {
-        if (dialogContext.mounted) {
-          ScaffoldMessenger.of(dialogContext).showSnackBar(
-            const SnackBar(content: Text('Permita o acesso aos contatos para preencher os dados.')));
-        }
-        return;
-      }
-      final Contact? fullContact = await FlutterContacts.getContact(selected.id);
-      final contact = fullContact ?? selected;
+      final contact = selected;
       if (contact.phones.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Esse contato não tem telefone cadastrado. Escolha outro contato.')));
@@ -194,16 +278,7 @@ Future<void> _addDebt(BuildContext context, AppStore store) async {
     try {
       final Contact? selected = await FlutterContacts.openExternalPick();
       if (!dialogContext.mounted || selected == null) return;
-      final allowed = await FlutterContacts.requestPermission(readonly: true);
-      if (!allowed) {
-        if (dialogContext.mounted) {
-          ScaffoldMessenger.of(dialogContext).showSnackBar(
-            const SnackBar(content: Text('Permita o acesso aos contatos para preencher os dados.')));
-        }
-        return;
-      }
-      final Contact? fullContact = await FlutterContacts.getContact(selected.id);
-      final contact = fullContact ?? selected;
+      final contact = selected;
       if (contact.phones.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esse contato não tem telefone cadastrado.')));
         return;
