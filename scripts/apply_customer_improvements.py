@@ -29,7 +29,7 @@ class CustomersPage extends StatelessWidget {
       return Card(color: Colors.white, child: ListTile(
         leading: const CircleAvatar(child: Icon(Icons.person)),
         title: Text(c.name),
-        subtitle: Text('${c.phone.isEmpty ? 'Sem WhatsApp cadastrado' : c.phone}\nSaldo em aberto: ${money.format(balance)}'),
+        subtitle: Text('${c.phone.isEmpty ? "Sem WhatsApp cadastrado" : c.phone}\nSaldo em aberto: ${money.format(balance)}'),
         isThreeLine: true,
         trailing: PopupMenuButton<String>(
           tooltip: 'Opções do cliente',
@@ -44,7 +44,7 @@ class CustomersPage extends StatelessWidget {
         ),
         onTap: () => showDialog(context: context, builder: (_) => AlertDialog(
           title: Text(c.name),
-          content: Text('WhatsApp / telefone: ${c.phone.isEmpty ? 'Não cadastrado' : c.phone}\nSaldo em aberto: ${money.format(balance)}'),
+          content: Text('WhatsApp / telefone: ${c.phone.isEmpty ? "Não cadastrado" : c.phone}\nSaldo em aberto: ${money.format(balance)}'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar')),
             TextButton.icon(
