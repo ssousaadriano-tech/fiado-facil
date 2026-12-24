@@ -119,7 +119,7 @@ class DebtsPage extends StatelessWidget {
           child: Icon(Icons.receipt_long, color: color),
         ),
         title: Text(store.customerName(d.customerId)),
-        subtitle: Text('\${d.description} • Vence \${dates.format(d.due)}\n\${d.status} • Saldo \${money.format(d.balance)}'),
+        subtitle: Text('${d.description} • Vence ${dates.format(d.due)}\n${d.status} • Saldo ${money.format(d.balance)}'),
         isThreeLine: true,
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           IconButton(
@@ -155,9 +155,9 @@ Future<void> _confirmDeleteDebt(BuildContext context, AppStore store, Debt debt)
     builder: (dialogContext) => AlertDialog(
       title: const Text('Excluir fiado?'),
       content: Text(
-        'Deseja excluir o fiado de \${store.customerName(debt.customerId)}: \${debt.description}? '
+        'Deseja excluir o fiado de ${store.customerName(debt.customerId)}: ${debt.description}? '
         'Esta ação apagará somente este lançamento e o registro de pagamentos já feitos '
-        '(\${money.format(debt.paid)}). O cadastro do cliente e os outros fiados serão mantidos. '
+        '(${money.format(debt.paid)}). O cadastro do cliente e os outros fiados serão mantidos. '
         'Não será possível desfazer.',
       ),
       actions: [
