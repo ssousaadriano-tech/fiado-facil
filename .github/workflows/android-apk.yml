@@ -20,6 +20,22 @@ jobs:
           base64 -d .bootstrap/fiado_facil.zip.b64 > /tmp/fiado_facil.zip
           unzip -o /tmp/fiado_facil.zip -d .
 
+      - name: Inspect original debts screen source
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          source = Path("lib/main.dart").read_text()
+          match = re.search(r"(?m)^class DebtsPage extends StatelessWidget\\s*\\{", source)
+          if not match:
+              raise SystemExit("DebtsPage not found")
+          next_class = re.search(r"(?m)^class \\w+", source[match.end():])
+          end = match.end() + next_class.start() if next_class else min(len(source), match.start() + 24000)
+          print("===== ORIGINAL DEBT SCREEN SOURCE START =====")
+          print(source[match.start():min(end, match.start() + 26000)])
+          print("===== ORIGINAL DEBT SCREEN SOURCE END =====")
+          PY
+
       - name: Apply customer management improvements
         run: python3 scripts/apply_customer_improvements.py
 
@@ -51,6 +67,7 @@ jobs:
         run: flutter build apk --release
 
       - name: Publish latest APK for in-app updates
+        if: "!startsWith(github.event.head_commit.message, 'Inspect debts screen source')"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
