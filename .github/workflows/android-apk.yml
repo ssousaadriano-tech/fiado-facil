@@ -40,7 +40,7 @@ jobs:
           s = p.read_text()
           permission = '<uses-permission android:name="android.permission.READ_CONTACTS" />'
           if permission not in s:
-              s = s.replace('<application', permission + '\\n    <application', 1)
+              s = s.replace('<application', permission + '\n    <application', 1)
           p.write_text(s)
           PY
 
