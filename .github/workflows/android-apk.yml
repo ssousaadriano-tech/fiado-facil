@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -49,6 +49,16 @@ jobs:
 
       - name: Build release APK
         run: flutter build apk --release
+
+      - name: Publish latest APK for in-app updates
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view fiado-facil-latest >/dev/null 2>&1; then
+            gh release upload fiado-facil-latest build/app/outputs/flutter-apk/app-release.apk --clobber
+          else
+            gh release create fiado-facil-latest build/app/outputs/flutter-apk/app-release.apk --title "Fiado Fácil - última versão" --notes "APK oficial para atualização do aplicativo."
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
