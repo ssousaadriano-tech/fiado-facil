@@ -2389,3 +2389,318 @@ _pubspec_111.write_text(_p111.replace("version: 1.1.0+7", "version: 1.1.1+8", 1)
 
 main.write_text(s)
 print("Versão 1.1.1: editar fiado/cliente e fiados agrupados por cliente aplicados.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.1.2: pagamento com valor, data e saldo restante.
+# Pedido do Adriano: "se a pessoa pagar colocar o valor que ela pagou o
+# dia e ficar o saldo". O registro por compra já existia, mas só pedia o
+# valor (data era sempre hoje, sem mostrar o saldo que fica) e só ficava
+# dentro do detalhe. Agora o diálogo mostra saldo atual, valor pago, data
+# do pagamento (editável) e saldo restante ao digitar; há botão de
+# registrar pagamento no nível do cliente (detalhe, aba Clientes e menu da
+# aba Fiados), distribuindo nas compras em aberto mais antigas primeiro.
+# Nenhum formato de dado muda: o pagamento continua sendo um
+# PaymentRecord (valor + data) dentro de cada compra.
+# ---------------------------------------------------------------------------
+
+# A store passa a aceitar a data do pagamento (antes era sempre hoje).
+_pay_date_patches = [
+    (
+        "void pay(Debt debt, double amount) {",
+        "void pay(Debt debt, double amount, {DateTime? date}) {",
+    ),
+    (
+        "debt.payments.add(PaymentRecord(amount: applied, date: DateTime.now()));",
+        "debt.payments.add(PaymentRecord(amount: applied, date: date ?? DateTime.now()));",
+    ),
+    # Recibo por compra mostra a data real do pagamento.
+    (
+        "String _receiptText(AppStore store, Customer customer, Debt debt, double amount) {",
+        "String _receiptText(AppStore store, Customer customer, Debt debt, double amount, {DateTime? date}) {",
+    ),
+    (
+        "'em ${dates.format(DateTime.now())}, referente a: ${debt.description}.')",
+        "'em ${dates.format(date ?? DateTime.now())}, referente a: ${debt.description}.')",
+    ),
+    # Histórico em ordem de data, mesmo com pagamento lançado para trás.
+    (
+        "...d.payments.map((p) => Text(",
+        "...([...d.payments]..sort((a, b) => a.date.compareTo(b.date))).map((p) => Text(",
+    ),
+    (
+        "for (final p in d.payments) {",
+        "for (final p in ([...d.payments]..sort((a, b) => a.date.compareTo(b.date)))) {",
+    ),
+]
+for _old, _new in _pay_date_patches:
+    if _old not in s:
+        raise SystemExit(f"Trecho de pagamento não localizado (1.1.2): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Novo fluxo de pagamento: diálogo com valor + data + saldo restante,
+# registro por compra e registro pelo cliente (distribui nas compras em
+# aberto mais antigas primeiro, mantendo o histórico dentro de cada uma).
+_payment_flow = r'''
+double? _parseMoneyInput(String raw) {
+  var t = raw.trim().replaceAll(' ', '').replaceAll('R\$', '');
+  if (t.contains(',')) t = t.replaceAll('.', '').replaceAll(',', '.');
+  return double.tryParse(t);
+}
+
+/// Diálogo de pagamento: valor pago, data do pagamento (padrão hoje,
+/// editável) e o saldo que vai ficar, atualizado ao digitar. Valor maior
+/// que o saldo, zero ou inválido é bloqueado com mensagem clara.
+Future<({double amount, DateTime date})?> _paymentDialog(BuildContext context,
+    {required String title, required double balance, String? subtitle}) async {
+  final controller = TextEditingController(
+      text: balance.toStringAsFixed(2).replaceAll('.', ','));
+  DateTime date = DateTime.now();
+  String? error;
+  final result = await showDialog<({double amount, DateTime date})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+            final parsed = _parseMoneyInput(controller.text);
+            final remaining = balance - (parsed ?? 0);
+            return AlertDialog(
+              title: Text(title),
+              content: SingleChildScrollView(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                if (subtitle != null) ...[
+                  Align(alignment: Alignment.centerLeft, child: Text(subtitle,
+                      style: const TextStyle(color: Colors.black54))),
+                  const SizedBox(height: 8),
+                ],
+                Align(alignment: Alignment.centerLeft, child: Text(
+                    'Saldo atual: ${money.format(balance)}',
+                    style: const TextStyle(fontWeight: FontWeight.w600))),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: controller,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  onChanged: (_) => set(() => error = null),
+                  decoration: const InputDecoration(
+                      labelText: 'Valor pago (R\$)', border: OutlineInputBorder()),
+                ),
+                const SizedBox(height: 6),
+                Row(children: [
+                  const Text('Data do pagamento: '),
+                  TextButton(onPressed: () async {
+                    final first = DateTime.now().subtract(const Duration(days: 3650));
+                    final last = DateTime.now();
+                    final picked = await showDatePicker(context: ctx,
+                        initialDate: date, firstDate: first, lastDate: last);
+                    if (picked != null) set(() => date = picked);
+                  }, child: Text(dates.format(date))),
+                ]),
+                Align(alignment: Alignment.centerLeft, child: Text(
+                    'Saldo que vai ficar: ${money.format(remaining < 0 ? 0 : remaining)}',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                if (parsed != null && parsed > balance + 0.005) ...[
+                  const SizedBox(height: 6),
+                  Align(alignment: Alignment.centerLeft, child: Text(
+                      'O valor é maior que o saldo de ${money.format(balance)}.',
+                      style: const TextStyle(color: Colors.red, fontSize: 13))),
+                ],
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Align(alignment: Alignment.centerLeft, child: Text(error!,
+                      style: const TextStyle(color: Colors.red, fontSize: 13))),
+                ],
+              ])),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx),
+                    child: const Text('Cancelar')),
+                FilledButton(onPressed: () {
+                  final value = _parseMoneyInput(controller.text);
+                  if (value == null || value <= 0) {
+                    set(() => error = 'Informe um valor maior que zero.');
+                  } else if (value > balance + 0.005) {
+                    set(() => error = 'O valor é maior que o saldo de '
+                        '${money.format(balance)}. Confira o valor pago.');
+                  } else {
+                    Navigator.pop(ctx, (amount: value, date: date));
+                  }
+                }, child: const Text('Salvar pagamento')),
+              ],
+            );
+          }));
+  controller.dispose();
+  return result;
+}
+
+Future<void> _showReceiptDialog(BuildContext context, Customer customer, String receipt) async {
+  await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+    title: const Text('Pagamento registrado'),
+    content: SingleChildScrollView(child: SelectableText(receipt)),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Fechar')),
+      TextButton.icon(
+        onPressed: () async {
+          Navigator.pop(dialogContext);
+          await SharePlus.instance.share(ShareParams(text: receipt));
+        },
+        icon: const Icon(Icons.share),
+        label: const Text('Compartilhar recibo'),
+      ),
+      if (_normalizePhone(customer.phone) != null)
+        FilledButton.icon(
+          onPressed: () {
+            Navigator.pop(dialogContext);
+            _openWhatsApp(context, customer.phone, receipt);
+          },
+          icon: const Icon(Icons.chat),
+          label: const Text('Enviar no WhatsApp'),
+        ),
+    ],
+  ));
+}
+
+Future<void> _registerPayment(BuildContext context, AppStore store, Debt debt) async {
+  if (debt.balance <= 0) return;
+  final payment = await _paymentDialog(context,
+      title: 'Registrar pagamento',
+      balance: debt.balance,
+      subtitle: '${store.customerName(debt.customerId)} • ${debt.description}');
+  if (payment == null || !context.mounted) return;
+  final before = debt.paid;
+  store.pay(debt, payment.amount, date: payment.date);
+  final applied = debt.paid - before;
+  if (applied <= 0 || !context.mounted) return;
+  final matches = store.customers.where((c) => c.id == debt.customerId);
+  final customer = matches.isEmpty ? null : matches.first;
+  if (customer == null) return;
+  await _showReceiptDialog(context, customer,
+      _receiptText(store, customer, debt, applied, date: payment.date));
+}
+
+String _customerReceiptText(AppStore store, Customer customer, double amount,
+    DateTime date, List<({Debt debt, double applied})> parts) {
+  final buffer = StringBuffer()
+    ..writeln('*Recibo de pagamento${store.shopName.trim().isEmpty ? '' : ' — ${store.shopName.trim()}'}*')
+    ..writeln('Recebemos de ${customer.name} o valor de *${money.format(amount)}* '
+        'em ${dates.format(date)}.');
+  for (final part in parts) {
+    buffer.writeln('• ${part.debt.description}: ${money.format(part.applied)}'
+        '${part.debt.balance > 0 ? ' (saldo desta compra: ${money.format(part.debt.balance)})' : ' (quitada)'}');
+  }
+  final total = _customerBalance(store, customer.id);
+  buffer
+    ..writeln(total > 0
+        ? 'Saldo total em aberto: ${money.format(total)}.'
+        : 'Conta quitada. Saldo em aberto: ${money.format(0)}.')
+    ..writeln('Obrigado!');
+  return buffer.toString().trim();
+}
+
+/// Pagamento no nível do cliente: distribui o valor nas compras em aberto
+/// mais antigas primeiro, registrando data e valor dentro de cada compra.
+Future<void> _registerCustomerPayment(BuildContext context, AppStore store, Customer customer) async {
+  final balance = _customerBalance(store, customer.id);
+  if (balance <= 0) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${customer.name} não tem saldo em aberto.')));
+    }
+    return;
+  }
+  final payment = await _paymentDialog(context,
+      title: 'Registrar pagamento',
+      balance: balance,
+      subtitle: customer.name);
+  if (payment == null || !context.mounted) return;
+  final open = store.debts
+      .where((d) => d.customerId == customer.id && d.balance > 0)
+      .toList()
+    ..sort((a, b) {
+      final byPurchase = (a.purchaseDate ?? a.due).compareTo(b.purchaseDate ?? b.due);
+      return byPurchase != 0 ? byPurchase : a.due.compareTo(b.due);
+    });
+  var remaining = payment.amount;
+  final parts = <({Debt debt, double applied})>[];
+  for (final debt in open) {
+    if (remaining <= 0.005) break;
+    final applied = remaining < debt.balance ? remaining : debt.balance;
+    store.pay(debt, applied, date: payment.date);
+    parts.add((debt: debt, applied: applied));
+    remaining -= applied;
+  }
+  final totalApplied = parts.fold(0.0, (sum, p) => sum + p.applied);
+  if (totalApplied <= 0 || !context.mounted) return;
+  await _showReceiptDialog(context, customer,
+      _customerReceiptText(store, customer, totalApplied, payment.date, parts));
+}
+
+'''
+s, _payment_count = re.subn(
+    r'Future<void> _registerPayment\(BuildContext context, AppStore store, Debt debt\) async \{.*?(?=\nString _backupJson\()',
+    lambda match: _payment_flow,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _payment_count != 1:
+    raise SystemExit("Não foi possível atualizar o registro de pagamento (1.1.2).")
+
+# Acesso fácil: botão no detalhe do cliente, ícone na aba Clientes e item
+# no menu do card agrupado da aba Fiados.
+_detail_pay_anchor = """            OutlinedButton.icon(
+              onPressed: () => _addDebt(context, store, initialCustomerId: customer.id),
+              icon: const Icon(Icons.add_card),
+              label: const Text('Adicionar fiado'),
+            ),"""
+_detail_pay_new = _detail_pay_anchor + """
+            FilledButton.icon(
+              onPressed: balance > 0
+                  ? () => _registerCustomerPayment(context, store, customer)
+                  : null,
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Registrar pagamento'),
+            ),"""
+if _detail_pay_anchor not in s:
+    raise SystemExit("Botões do detalhe do cliente não localizados (1.1.2).")
+s = s.replace(_detail_pay_anchor, _detail_pay_new, 1)
+
+_customers_pay_anchor = """              IconButton(
+                tooltip: 'Excluir cliente',"""
+_customers_pay_new = """              IconButton(
+                tooltip: 'Registrar pagamento',
+                icon: const Icon(Icons.payments_outlined, color: Color(0xFF138442)),
+                onPressed: balance > 0
+                    ? () => _registerCustomerPayment(context, store, c)
+                    : null,
+              ),
+""" + _customers_pay_anchor
+if _customers_pay_anchor not in s:
+    raise SystemExit("Ações da aba Clientes não localizadas (1.1.2).")
+s = s.replace(_customers_pay_anchor, _customers_pay_new, 1)
+
+_fiados_pay_branch_anchor = """                } else if (v == 'remind') {
+                  await _chargeCustomer(context, store, customer);"""
+_fiados_pay_branch_new = """                } else if (v == 'pay') {
+                  await _registerCustomerPayment(context, store, customer);
+                } else if (v == 'remind') {
+                  await _chargeCustomer(context, store, customer);"""
+if _fiados_pay_branch_anchor not in s:
+    raise SystemExit("Menu da aba Fiados não localizado (1.1.2).")
+s = s.replace(_fiados_pay_branch_anchor, _fiados_pay_branch_new, 1)
+
+_fiados_pay_item_anchor = """                if (g.balance > 0)
+                  const PopupMenuItem(value: 'remind', child: Text('Cobrar no WhatsApp')),"""
+_fiados_pay_item_new = """                if (g.balance > 0)
+                  const PopupMenuItem(value: 'pay', child: Text('Registrar pagamento')),
+""" + _fiados_pay_item_anchor
+if _fiados_pay_item_anchor not in s:
+    raise SystemExit("Itens do menu da aba Fiados não localizados (1.1.2).")
+s = s.replace(_fiados_pay_item_anchor, _fiados_pay_item_new, 1)
+
+# Versão 1.1.2 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.1.1'", "'1.1.2'")
+_pubspec_112 = Path("pubspec.yaml")
+_p112 = _pubspec_112.read_text()
+if "version: 1.1.1+8" not in _p112:
+    raise SystemExit("Versão do pubspec não localizada (1.1.2).")
+_pubspec_112.write_text(_p112.replace("version: 1.1.1+8", "version: 1.1.2+9", 1))
+
+main.write_text(s)
+print("Versão 1.1.2: pagamento com valor, data e saldo restante aplicado.")
