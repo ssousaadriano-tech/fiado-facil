@@ -2862,3 +2862,673 @@ _pubspec_113.write_text(_p113.replace("version: 1.1.2+9", "version: 1.1.3+10", 1
 
 main.write_text(s)
 print("Versão 1.1.3: tela de clientes só com nome e saldo aplicada.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.2.0: aba "Vendas" (vendas do dia, bem básica).
+# Pedido do Adriano, depois de aprovar a tela limpa de Clientes: "Deixar
+# uma aba com opção de colocar as vendas do dia. Mas bem básica apenas data
+# e valor e sistema ir somando e ter opção depois de tirar relatório de
+# venda por mês, dia, semana. Colocar ali igual inicio, clientes, fiado,
+# gestão. Depois do início deixar aba vendas do dia".
+# Vendas são registros separados dos fiados: lançar venda não mexe no
+# saldo de nenhum cliente. Ficam nas mesmas shared_preferences (chave
+# 'sales'), entram no backup e backup antigo sem vendas restaura normal.
+# ---------------------------------------------------------------------------
+
+# Modelo da venda: só data e valor, como ele pediu.
+_sale_model = r'''
+class SaleRecord {
+  SaleRecord({required this.id, required this.amount, required this.date});
+  final String id;
+  double amount;
+  DateTime date;
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'amount': amount, 'date': date.toIso8601String()};
+  factory SaleRecord.fromJson(Map<String, dynamic> j) => SaleRecord(
+    id: (j['id'] ?? '').toString(),
+    amount: (j['amount'] as num?)?.toDouble() ?? 0,
+    date: DateTime.tryParse((j['date'] ?? '').toString()) ?? DateTime.now());
+}
+
+'''
+if "class SaleRecord" not in s:
+    s = s.replace("class PaymentRecord {", _sale_model + "class PaymentRecord {", 1)
+
+_sale_store_patches = [
+    (
+        "  final List<Customer> customers = [];\n  final List<Debt> debts = [];",
+        "  final List<Customer> customers = [];\n  final List<Debt> debts = [];\n"
+        "  final List<SaleRecord> sales = [];",
+    ),
+    (
+        "    if (d != null) debts.addAll((jsonDecode(d) as List).map((x) => Debt.fromJson(x)));\n"
+        "    shopName = prefs!.getString('shopName') ?? '';",
+        "    if (d != null) debts.addAll((jsonDecode(d) as List).map((x) => Debt.fromJson(x)));\n"
+        "    final v = prefs!.getString('sales');\n"
+        "    if (v != null) {\n"
+        "      sales.addAll((jsonDecode(v) as List)\n"
+        "          .map((x) => SaleRecord.fromJson(Map<String, dynamic>.from(x as Map))));\n"
+        "    }\n"
+        "    shopName = prefs!.getString('shopName') ?? '';",
+    ),
+    (
+        "    await prefs?.setString('debts', jsonEncode(debts.map((x) => x.toJson()).toList()));",
+        "    await prefs?.setString('debts', jsonEncode(debts.map((x) => x.toJson()).toList()));\n"
+        "    await prefs?.setString('sales', jsonEncode(sales.map((x) => x.toJson()).toList()));",
+    ),
+    (
+        "  String customerName(String id) =>",
+        "  void addSale(double amount, DateTime date) {\n"
+        "    sales.add(SaleRecord(\n"
+        "        id: DateTime.now().microsecondsSinceEpoch.toString(),\n"
+        "        amount: amount,\n"
+        "        date: _dateOnly(date)));\n"
+        "    save();\n"
+        "  }\n"
+        "\n"
+        "  void updateSale(SaleRecord sale, double amount, DateTime date) {\n"
+        "    sale.amount = amount;\n"
+        "    sale.date = _dateOnly(date);\n"
+        "    save();\n"
+        "  }\n"
+        "\n"
+        "  void deleteSale(SaleRecord sale) {\n"
+        "    sales.remove(sale);\n"
+        "    save();\n"
+        "  }\n"
+        "\n"
+        "  String customerName(String id) =>",
+    ),
+]
+for _old, _new in _sale_store_patches:
+    if _old not in s:
+        raise SystemExit(f"Trecho de vendas não localizado (1.2.0): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Backup passa a incluir as vendas; backup antigo, sem o campo 'sales',
+# restaura normalmente (vendas vazias).
+_backup_sales_patches = [
+    (
+        """  'customers': store.customers.map((c) => c.toJson()).toList(),
+  'debts': store.debts.map((d) => d.toJson()).toList(),
+});""",
+        """  'customers': store.customers.map((c) => c.toJson()).toList(),
+  'debts': store.debts.map((d) => d.toJson()).toList(),
+  'sales': store.sales.map((v) => v.toJson()).toList(),
+});""",
+    ),
+    (
+        "({int customers, int debts}) _restoreBackup(AppStore store, String content) {",
+        "({int customers, int debts, int sales}) _restoreBackup(AppStore store, String content) {",
+    ),
+    (
+        """  final debts = rawDebts
+      .map((x) => Debt.fromJson(Map<String, dynamic>.from(x as Map)))
+      .toList();""",
+        """  final debts = rawDebts
+      .map((x) => Debt.fromJson(Map<String, dynamic>.from(x as Map)))
+      .toList();
+  final rawSales = decoded['sales'];
+  final sales = rawSales is List
+      ? rawSales
+          .map((x) => SaleRecord.fromJson(Map<String, dynamic>.from(x as Map)))
+          .toList()
+      : <SaleRecord>[];""",
+    ),
+    (
+        """  store.debts
+    ..clear()
+    ..addAll(debts);""",
+        """  store.debts
+    ..clear()
+    ..addAll(debts);
+  store.sales
+    ..clear()
+    ..addAll(sales);""",
+    ),
+    (
+        "  return (customers: customers.length, debts: debts.length);",
+        "  return (customers: customers.length, debts: debts.length, sales: sales.length);",
+    ),
+    (
+        """  int customersCount;
+  int debtsCount;""",
+        """  int customersCount;
+  int debtsCount;
+  int salesCount;""",
+    ),
+    (
+        """    customersCount = (decoded['customers'] as List).length;
+    debtsCount = (decoded['debts'] as List).length;""",
+        """    customersCount = (decoded['customers'] as List).length;
+    debtsCount = (decoded['debts'] as List).length;
+    salesCount = decoded['sales'] is List ? (decoded['sales'] as List).length : 0;""",
+    ),
+    (
+        "    content: Text('O backup tem $customersCount cliente(s) e $debtsCount fiado(s).\\n\\n'",
+        "    content: Text('O backup tem $customersCount cliente(s), $debtsCount fiado(s) "
+        "e $salesCount venda(s).\\n\\n'",
+    ),
+    (
+        "      content: Text('Backup restaurado: ${summary.customers} cliente(s) e ${summary.debts} fiado(s).')));",
+        "      content: Text('Backup restaurado: ${summary.customers} cliente(s), "
+        "${summary.debts} fiado(s) e ${summary.sales} venda(s).')));",
+    ),
+]
+for _old, _new in _backup_sales_patches:
+    if _old not in s:
+        raise SystemExit(f"Trecho de backup de vendas não localizado (1.2.0): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Nova aba "Vendas" logo depois de Início. Os índices das outras abas
+# andam uma casa: Clientes 1->2, Fiados 2->3, Gestão 3->4 (inclusive os
+# atalhos da tela inicial e o botão flutuante de cada aba).
+_nav_patches = [
+    (
+        """      final pages = [
+        DashboardPage(store: widget.store, onNavigate: (i) => setState(() => index = i)),
+        CustomersPage(store: widget.store),
+        DebtsPage(store: widget.store),
+        ToolsPage(store: widget.store),
+      ];""",
+        """      final pages = [
+        DashboardPage(store: widget.store, onNavigate: (i) => setState(() => index = i)),
+        SalesPage(store: widget.store),
+        CustomersPage(store: widget.store),
+        DebtsPage(store: widget.store),
+        ToolsPage(store: widget.store),
+      ];""",
+    ),
+    (
+        """            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Início'),
+            NavigationDestination(icon: Icon(Icons.people_outline), label: 'Clientes'),""",
+        """            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Início'),
+            NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Vendas'),
+            NavigationDestination(icon: Icon(Icons.people_outline), label: 'Clientes'),""",
+    ),
+    (
+        """        floatingActionButton: index == 1
+          ? FloatingActionButton.extended(onPressed: () => _addCustomer(context, widget.store),
+              icon: const Icon(Icons.person_add), label: const Text('Cliente'))
+          : index == 2
+          ? FloatingActionButton.extended(onPressed: () => _addDebt(context, widget.store),
+              icon: const Icon(Icons.add), label: const Text('Novo fiado'))
+          : null,""",
+        """        floatingActionButton: index == 1
+          ? FloatingActionButton.extended(onPressed: () => _addSale(context, widget.store),
+              icon: const Icon(Icons.add), label: const Text('Venda'))
+          : index == 2
+          ? FloatingActionButton.extended(onPressed: () => _addCustomer(context, widget.store),
+              icon: const Icon(Icons.person_add), label: const Text('Cliente'))
+          : index == 3
+          ? FloatingActionButton.extended(onPressed: () => _addDebt(context, widget.store),
+              icon: const Icon(Icons.add), label: const Text('Novo fiado'))
+          : null,""",
+    ),
+    (
+        "          onTap: () => onNavigate(3),",
+        "          onTap: () => onNavigate(4),",
+    ),
+    (
+        "      _actionTile(context, Icons.person_add_alt, 'Cadastrar cliente', 'Adicione um cliente e seu WhatsApp', () => onNavigate(1)),\n"
+        "      _actionTile(context, Icons.add_card, 'Lançar novo fiado', 'Registre uma venda e vencimento', () => onNavigate(2)),\n"
+        "      _actionTile(context, Icons.backup_outlined, 'Backup e configurações', 'Chave Pix, backup e atualização', () => onNavigate(3)),",
+        "      _actionTile(context, Icons.point_of_sale_outlined, 'Lançar venda do dia', 'Registre o valor vendido hoje', () => onNavigate(1)),\n"
+        "      _actionTile(context, Icons.person_add_alt, 'Cadastrar cliente', 'Adicione um cliente e seu WhatsApp', () => onNavigate(2)),\n"
+        "      _actionTile(context, Icons.add_card, 'Lançar novo fiado', 'Registre uma venda e vencimento', () => onNavigate(3)),\n"
+        "      _actionTile(context, Icons.backup_outlined, 'Backup e configurações', 'Chave Pix, backup e atualização', () => onNavigate(4)),",
+    ),
+]
+for _old, _new in _nav_patches:
+    if _old not in s:
+        raise SystemExit(f"Trecho de navegação não localizado (1.2.0): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Tela de Vendas, diálogo de lançar/editar e relatório por período,
+# acrescentados ao fim do main.dart. Layout limpo igual ao de Clientes:
+# data e valor, sem poluição.
+_sales_page = r'''
+
+const List<String> _weekdayNames = [
+  'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira',
+  'sexta-feira', 'sábado', 'domingo',
+];
+const List<String> _monthNames = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro',
+];
+
+String _saleDayLabel(DateTime day) {
+  final today = _dateOnly(DateTime.now());
+  final d = _dateOnly(day);
+  if (d == today) return 'Hoje • ${dates.format(d)}';
+  if (d == today.subtract(const Duration(days: 1))) {
+    return 'Ontem • ${dates.format(d)}';
+  }
+  if (d == today.add(const Duration(days: 1))) {
+    return 'Amanhã • ${dates.format(d)}';
+  }
+  final weekday = _weekdayNames[d.weekday - 1];
+  return '${weekday[0].toUpperCase()}${weekday.substring(1)} • ${dates.format(d)}';
+}
+
+Future<void> _addSale(BuildContext context, AppStore store) =>
+    _saleDialog(context, store);
+
+Future<void> _saleDialog(BuildContext context, AppStore store,
+    {SaleRecord? existing}) async {
+  final value = TextEditingController(
+      text: existing == null
+          ? ''
+          : existing.amount.toStringAsFixed(2).replaceAll('.', ','));
+  var date = existing?.date ?? _dateOnly(DateTime.now());
+  String? error;
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setDialogState) => AlertDialog(
+        title: Text(existing == null ? 'Nova venda' : 'Editar venda'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: value,
+            autofocus: true,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(
+              labelText: 'Valor da venda (R\$)',
+              prefixText: 'R\$ ',
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            const Text('Data: '),
+            TextButton(
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: dialogContext,
+                  initialDate: date,
+                  firstDate: DateTime.now().subtract(const Duration(days: 3650)),
+                  lastDate: DateTime.now().add(const Duration(days: 365)),
+                );
+                if (picked != null) setDialogState(() => date = picked);
+              },
+              child: Text(dates.format(date)),
+            ),
+          ]),
+          if (error != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(error!,
+                  style: const TextStyle(color: Colors.red, fontSize: 13)),
+            ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final parsed = _parseMoneyInput(value.text);
+              if (parsed == null || parsed <= 0) {
+                setDialogState(
+                    () => error = 'Coloque um valor maior que zero.');
+                return;
+              }
+              if (existing == null) {
+                store.addSale(parsed, date);
+              } else {
+                store.updateSale(existing, parsed, date);
+              }
+              Navigator.pop(dialogContext);
+            },
+            child: const Text('Salvar venda'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+Future<void> _confirmDeleteSale(
+    BuildContext context, AppStore store, SaleRecord sale) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Excluir venda?'),
+      content: Text(
+          'Excluir a venda de ${money.format(sale.amount)} em ${dates.format(sale.date)}?'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Colors.red),
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: const Text('Excluir'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) store.deleteSale(sale);
+}
+
+class SalesPage extends StatefulWidget {
+  const SalesPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<SalesPage> createState() => _SalesPageState();
+}
+
+class _SalesPageState extends State<SalesPage> {
+  String _period = 'dia';
+  DateTime _anchor = _dateOnly(DateTime.now());
+
+  /// Início (incluído) e fim (excluído) do período mostrado.
+  /// Semana começa na segunda-feira.
+  ({DateTime start, DateTime end}) get _range {
+    final a = _dateOnly(_anchor);
+    switch (_period) {
+      case 'semana':
+        final monday = a.subtract(Duration(days: a.weekday - 1));
+        return (start: monday, end: monday.add(const Duration(days: 7)));
+      case 'mes':
+        return (
+          start: DateTime(a.year, a.month, 1),
+          end: DateTime(a.year, a.month + 1, 1),
+        );
+      default:
+        return (start: a, end: a.add(const Duration(days: 1)));
+    }
+  }
+
+  String get _periodLabel {
+    final range = _range;
+    switch (_period) {
+      case 'semana':
+        final sunday = range.end.subtract(const Duration(days: 1));
+        return '${dates.format(range.start)} a ${dates.format(sunday)}';
+      case 'mes':
+        final month = _monthNames[range.start.month - 1];
+        return '${month[0].toUpperCase()}${month.substring(1)} de ${range.start.year}';
+      default:
+        return _saleDayLabel(range.start);
+    }
+  }
+
+  bool get _isCurrentPeriod {
+    final today = _dateOnly(DateTime.now());
+    final range = _range;
+    return !today.isBefore(range.start) && today.isBefore(range.end);
+  }
+
+  void _move(int direction) {
+    setState(() {
+      final a = _dateOnly(_anchor);
+      switch (_period) {
+        case 'semana':
+          _anchor = a.add(Duration(days: 7 * direction));
+          break;
+        case 'mes':
+          _anchor = DateTime(a.year, a.month + direction, 1);
+          break;
+        default:
+          _anchor = a.add(Duration(days: direction));
+      }
+    });
+  }
+
+  String _reportText(
+      List<SaleRecord> sales, Map<DateTime, List<SaleRecord>> byDay) {
+    final store = widget.store;
+    final total = sales.fold(0.0, (sum, v) => sum + v.amount);
+    final buffer = StringBuffer()
+      ..writeln(
+          '*Relatório de vendas${store.shopName.trim().isEmpty ? '' : ' — ${store.shopName.trim()}'}*')
+      ..writeln('Período: $_periodLabel')
+      ..writeln('------------------------------');
+    if (sales.isEmpty) {
+      buffer.writeln('Nenhuma venda neste período.');
+    }
+    final days = byDay.keys.toList()..sort();
+    for (final day in days) {
+      final daySales = byDay[day]!;
+      final dayTotal = daySales.fold(0.0, (sum, v) => sum + v.amount);
+      buffer.writeln(
+          '${dates.format(day)}: ${money.format(dayTotal)} (${daySales.length} venda(s))');
+    }
+    buffer
+      ..writeln('------------------------------')
+      ..writeln('*Total do período: ${money.format(total)}*');
+    return buffer.toString().trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final today = _dateOnly(DateTime.now());
+        final todaySales = store.sales
+            .where((v) => _dateOnly(v.date) == today)
+            .toList();
+        final todayTotal =
+            todaySales.fold(0.0, (sum, v) => sum + v.amount);
+        final range = _range;
+        final periodSales = store.sales.where((v) {
+          final d = _dateOnly(v.date);
+          return !d.isBefore(range.start) && d.isBefore(range.end);
+        }).toList()
+          ..sort((a, b) {
+            final byDate = _dateOnly(b.date).compareTo(_dateOnly(a.date));
+            return byDate != 0 ? byDate : b.id.compareTo(a.id);
+          });
+        final periodTotal =
+            periodSales.fold(0.0, (sum, v) => sum + v.amount);
+        final byDay = <DateTime, List<SaleRecord>>{};
+        for (final sale in periodSales) {
+          byDay.putIfAbsent(_dateOnly(sale.date), () => []).add(sale);
+        }
+        final days = byDay.keys.toList()..sort((a, b) => b.compareTo(a));
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    colors: [Color(0xFF087B39), Color(0xFF20B85A)]),
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('VENDAS DE HOJE',
+                        style: TextStyle(
+                            color: Colors.white70, letterSpacing: 1)),
+                    const SizedBox(height: 8),
+                    Text(money.format(todayTotal),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    Text(
+                        todaySales.length == 1
+                            ? '1 venda lançada hoje'
+                            : '${todaySales.length} vendas lançadas hoje',
+                        style: const TextStyle(color: Colors.white)),
+                  ]),
+            ),
+            const SizedBox(height: 14),
+            Row(children: [
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => _addSale(context, store),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Venda'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _shareTextDialog(context,
+                      'Relatório de vendas', _reportText(periodSales, byDay)),
+                  icon: const Icon(Icons.share),
+                  label: const Text('Relatório'),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 18),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'dia', label: Text('Dia')),
+                ButtonSegment(value: 'semana', label: Text('Semana')),
+                ButtonSegment(value: 'mes', label: Text('Mês')),
+              ],
+              selected: {_period},
+              onSelectionChanged: (selected) =>
+                  setState(() => _period = selected.first),
+            ),
+            const SizedBox(height: 6),
+            Row(children: [
+              IconButton(
+                tooltip: 'Período anterior',
+                icon: const Icon(Icons.chevron_left),
+                onPressed: () => _move(-1),
+              ),
+              Expanded(
+                child: Text(_periodLabel,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),
+              ),
+              IconButton(
+                tooltip: 'Próximo período',
+                icon: const Icon(Icons.chevron_right),
+                onPressed: () => _move(1),
+              ),
+            ]),
+            if (!_isCurrentPeriod)
+              Align(
+                child: TextButton(
+                  onPressed: () =>
+                      setState(() => _anchor = _dateOnly(DateTime.now())),
+                  child: const Text('Voltar para hoje'),
+                ),
+              ),
+            Card(
+              color: Colors.white,
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                child: Row(children: [
+                  const Expanded(
+                    child: Text('Total do período',
+                        style: TextStyle(fontSize: 16)),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(money.format(periodTotal),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF138442))),
+                ]),
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (periodSales.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text(
+                      'Nenhuma venda neste período.\nToque em Venda para lançar.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.black54)),
+                ),
+              )
+            else
+              for (final day in days) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 14, 4, 6),
+                  child: Row(children: [
+                    Expanded(
+                      child: Text(_saleDayLabel(day),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.bold)),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                        money.format(byDay[day]!
+                            .fold(0.0, (sum, v) => sum + v.amount)),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF138442))),
+                  ]),
+                ),
+                Card(
+                  color: Colors.white,
+                  child: Column(
+                    children: [
+                      for (final sale in byDay[day]!)
+                        InkWell(
+                          onTap: () =>
+                              _saleDialog(context, store, existing: sale),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 6),
+                            child: Row(children: [
+                              const Expanded(
+                                child: Text('Venda',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 16)),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(money.format(sale.amount),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600)),
+                              IconButton(
+                                tooltip: 'Excluir venda',
+                                icon: const Icon(Icons.delete_outline,
+                                    color: Colors.red),
+                                onPressed: () =>
+                                    _confirmDeleteSale(context, store, sale),
+                              ),
+                            ]),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+          ],
+        );
+      },
+    );
+  }
+}
+'''
+s += _sales_page
+
+# Versão 1.2.0 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.1.3'", "'1.2.0'")
+_pubspec_120 = Path("pubspec.yaml")
+_p120 = _pubspec_120.read_text()
+if "version: 1.1.3+10" not in _p120:
+    raise SystemExit("Versão do pubspec não localizada (1.2.0).")
+_pubspec_120.write_text(_p120.replace("version: 1.1.3+10", "version: 1.2.0+11", 1))
+
+main.write_text(s)
+print("Versão 1.2.0: aba Vendas com relatório por dia, semana e mês aplicada.")
