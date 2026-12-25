@@ -23,6 +23,27 @@ jobs:
       - name: Apply customer management improvements
         run: python3 scripts/apply_customer_improvements.py
 
+      # The in-app updater only prompts when update.json is newer than the
+      # installed app, so the two versions must always move together.
+      - name: Verify update.json matches app version
+        run: |
+          python3 - <<'PY'
+          import json, re, sys
+          from pathlib import Path
+          pubspec = Path("pubspec.yaml").read_text()
+          m = re.search(r"(?m)^version:\s*([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)\s*$", pubspec)
+          if not m:
+              sys.exit("Could not parse version from pubspec.yaml")
+          update = json.loads(Path("update.json").read_text())
+          if update.get("version") != m.group(1) or int(update.get("build", 0)) != int(m.group(2)):
+              sys.exit(
+                  f"Version mismatch: pubspec is {m.group(1)}+{m.group(2)} but "
+                  f"update.json is {update.get('version')}+{update.get('build')}. "
+                  "Bump both together (scripts/apply_customer_improvements.py and update.json)."
+              )
+          print(f"Versions in sync: {m.group(1)}+{m.group(2)}")
+          PY
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -32,16 +53,87 @@ jobs:
       - name: Generate Android and iOS platform folders
         run: flutter create --platforms=android,ios --project-name fiado_facil --org com.fiadofacil .
 
-      - name: Add Android contacts permission
+      # INTERNET is required in the main manifest for release builds:
+      # the Flutter template only declares it in debug/profile manifests,
+      # so without this the in-app update check can never reach the network.
+      - name: Add Android permissions
         run: |
           python3 - <<'PY'
           from pathlib import Path
           p = Path("android/app/src/main/AndroidManifest.xml")
           s = p.read_text()
-          permission = '<uses-permission android:name="android.permission.READ_CONTACTS" />'
-          if permission not in s:
-              s = s.replace('<application', permission + '\n    <application', 1)
+          for name in ("INTERNET", "READ_CONTACTS"):
+              permission = f'<uses-permission android:name="android.permission.{name}" />'
+              if permission not in s:
+                  s = s.replace('<application', permission + '\n    <application', 1)
           p.write_text(s)
+          PY
+
+      # Release builds must be signed with the stable upload keystore from
+      # GitHub Secrets. Without it Flutter falls back to a debug key that is
+      # regenerated on every runner, and Android then refuses to install a
+      # new APK over the previous one (signature mismatch), which breaks
+      # in-app updates. Fail loudly instead of publishing a debug-signed APK.
+      - name: Configure release signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          missing=0
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing GitHub Secret: $name (see README, 'Assinatura e atualização do app')"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then exit 1; fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          cat > android/key.properties <<EOF
+          storePassword=$ANDROID_KEYSTORE_PASSWORD
+          keyPassword=$ANDROID_KEY_PASSWORD
+          keyAlias=$ANDROID_KEY_ALIAS
+          storeFile=upload-keystore.jks
+          EOF
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              sys.exit("android/app/build.gradle.kts not found; cannot configure release signing")
+          s = p.read_text()
+          if 'create("release")' not in s:
+              header = (
+                  "import java.io.FileInputStream\n"
+                  "import java.util.Properties\n\n"
+                  "val keystoreProperties = Properties()\n"
+                  "val keystorePropertiesFile = rootProject.file(\"key.properties\")\n"
+                  "if (keystorePropertiesFile.exists()) {\n"
+                  "    keystoreProperties.load(FileInputStream(keystorePropertiesFile))\n"
+                  "}\n\n"
+              )
+              s = header + s
+              signing = (
+                  "    signingConfigs {\n"
+                  "        create(\"release\") {\n"
+                  "            keyAlias = keystoreProperties[\"keyAlias\"] as String\n"
+                  "            keyPassword = keystoreProperties[\"keyPassword\"] as String\n"
+                  "            storeFile = keystoreProperties[\"storeFile\"]?.let { file(it) }\n"
+                  "            storePassword = keystoreProperties[\"storePassword\"] as String\n"
+                  "        }\n"
+                  "    }\n"
+              )
+              if "    buildTypes {" not in s:
+                  sys.exit("buildTypes block not found in build.gradle.kts")
+              s = s.replace("    buildTypes {", signing + "    buildTypes {", 1)
+          old = 'signingConfig = signingConfigs.getByName("debug")'
+          if old in s:
+              s = s.replace(old, 'signingConfig = signingConfigs.getByName("release")', 1)
+          elif 'signingConfig = signingConfigs.getByName("release")' not in s:
+              sys.exit("Could not point release buildType at the release signing config")
+          p.write_text(s)
+          print("Release signing configured from key.properties")
           PY
 
       - name: Install dependencies
