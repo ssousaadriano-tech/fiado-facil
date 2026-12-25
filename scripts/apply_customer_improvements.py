@@ -31,6 +31,43 @@ s = s.replace(
   }"""
 )
 
+# Data da compra em cada fiado. O campo é opcional (DateTime?) para os
+# fiados já salvos no aparelho, que não têm 'purchaseDate' no JSON,
+# continuarem carregando sem quebrar; nesses casos a data simplesmente
+# não é exibida. Fiados novos gravam a data escolhida no formulário.
+_model_patches = [
+    (
+        "    required this.amount, required this.due, this.paid = 0});",
+        "    required this.amount, required this.due, this.paid = 0, this.purchaseDate});",
+    ),
+    (
+        "  DateTime due;\n  double paid;",
+        "  DateTime due;\n  double paid;\n  DateTime? purchaseDate;",
+    ),
+    (
+        "'description': description, 'amount': amount, 'due': due.toIso8601String(), 'paid': paid};",
+        "'description': description, 'amount': amount, 'due': due.toIso8601String(), 'paid': paid,\n    'purchaseDate': purchaseDate?.toIso8601String()};",
+    ),
+    (
+        "    paid: (j['paid'] as num?)?.toDouble() ?? 0);",
+        "    paid: (j['paid'] as num?)?.toDouble() ?? 0,\n    purchaseDate: j['purchaseDate'] == null ? null : DateTime.tryParse(j['purchaseDate'].toString()));",
+    ),
+    (
+        "  void addDebt(String customerId, String description, double amount, DateTime due) {\n"
+        "    debts.add(Debt(id: DateTime.now().microsecondsSinceEpoch.toString(),\n"
+        "      customerId: customerId, description: description, amount: amount, due: due));",
+        "  void addDebt(String customerId, String description, double amount, DateTime due,\n"
+        "      {DateTime? purchaseDate}) {\n"
+        "    debts.add(Debt(id: DateTime.now().microsecondsSinceEpoch.toString(),\n"
+        "      customerId: customerId, description: description, amount: amount, due: due,\n"
+        "      purchaseDate: purchaseDate ?? DateTime.now()));",
+    ),
+]
+for _old, _new in _model_patches:
+    if _old not in s:
+        raise SystemExit(f"Trecho do modelo não localizado para a data da compra: {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
 customers_page = r'''
 class CustomersPage extends StatelessWidget {
   const CustomersPage({super.key, required this.store});
@@ -48,6 +85,11 @@ class CustomersPage extends StatelessWidget {
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           Text(money.format(balance), style: const TextStyle(fontWeight: FontWeight.w600)),
           IconButton(
+            tooltip: 'Adicionar fiado',
+            icon: const Icon(Icons.add_card, color: Color(0xFF138442)),
+            onPressed: () => _addDebt(context, store, initialCustomerId: c.id),
+          ),
+          IconButton(
             tooltip: 'Excluir cliente',
             icon: const Icon(Icons.delete_forever_outlined, color: Colors.red),
             onPressed: () => _confirmDeleteCustomer(context, store, c, balance),
@@ -62,6 +104,11 @@ class CustomersPage extends StatelessWidget {
               onPressed: () { Navigator.pop(context); _confirmDeleteCustomer(context, store, c, balance); },
               icon: const Icon(Icons.delete_outline, color: Colors.red),
               label: const Text('Excluir', style: TextStyle(color: Colors.red)),
+            ),
+            FilledButton.icon(
+              onPressed: () { Navigator.pop(context); _addDebt(context, store, initialCustomerId: c.id); },
+              icon: const Icon(Icons.add_card),
+              label: const Text('Adicionar fiado'),
             ),
           ],
         )),
@@ -113,13 +160,16 @@ class DebtsPage extends StatelessWidget {
       final color = d.status == 'Vencido'
           ? Colors.red
           : d.status == 'Perto de vencer' ? Colors.orange : Colors.green;
+      final purchase = d.purchaseDate == null
+          ? ''
+          : 'Compra em ${dates.format(d.purchaseDate!)} • ';
       return Card(color: Colors.white, child: ListTile(
         leading: CircleAvatar(
           backgroundColor: color.withOpacity(.12),
           child: Icon(Icons.receipt_long, color: color),
         ),
         title: Text(store.customerName(d.customerId)),
-        subtitle: Text('${d.description} • Vence ${dates.format(d.due)}\n${d.status} • Saldo ${money.format(d.balance)}'),
+        subtitle: Text('${d.description} • ${purchase}Vence ${dates.format(d.due)}\n${d.status} • Saldo ${money.format(d.balance)}'),
         isThreeLine: true,
         trailing: Row(mainAxisSize: MainAxisSize.min, children: [
           IconButton(
@@ -132,6 +182,8 @@ class DebtsPage extends StatelessWidget {
               if (v == 'pay') {
                 final amount = await _amountDialog(context, 'Valor recebido', d.balance);
                 if (amount != null && amount > 0) store.pay(d, amount);
+              } else if (v == 'add') {
+                _addDebt(context, store, initialCustomerId: d.customerId);
               } else if (v == 'remind') {
                 final matches = store.customers.where((x) => x.id == d.customerId);
                 final c = matches.isEmpty ? null : matches.first;
@@ -139,6 +191,7 @@ class DebtsPage extends StatelessWidget {
               }
             },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'add', child: Text('Adicionar fiado para este cliente')),
               PopupMenuItem(value: 'pay', child: Text('Registrar pagamento')),
               PopupMenuItem(value: 'remind', child: Text('Preparar cobrança WhatsApp')),
             ],
@@ -282,13 +335,17 @@ if count != 1:
 # Add contact selection directly to the New Debt dialog. A selected contact
 # is matched by normalized phone; otherwise it is added as a new customer.
 debt_dialog = r'''
-Future<void> _addDebt(BuildContext context, AppStore store) async {
+Future<void> _addDebt(BuildContext context, AppStore store, {String? initialCustomerId}) async {
   if (store.customers.isEmpty) {
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cadastre um cliente primeiro ou escolha um contato.')));
   }
   final description = TextEditingController(text: 'Compra');
   final amount = TextEditingController();
-  String? customer = store.customers.isEmpty ? null : store.customers.first.id;
+  String? customer = store.customers.any((c) => c.id == initialCustomerId)
+      ? initialCustomerId
+      : (store.customers.isEmpty ? null : store.customers.first.id);
+  final today = DateTime.now();
+  DateTime purchaseDate = DateTime(today.year, today.month, today.day);
   DateTime due = DateTime.now().add(const Duration(days: 7));
 
   Future<void> chooseDebtContact(BuildContext dialogContext, StateSetter setDialog) async {
@@ -348,6 +405,12 @@ Future<void> _addDebt(BuildContext context, AppStore store) async {
       TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: const InputDecoration(labelText: 'Valor (R\$)')),
       const SizedBox(height: 10),
+      Row(children: [const Text('Data da compra: '), TextButton(onPressed: () async {
+        final d = await showDatePicker(context: ctx, initialDate: purchaseDate,
+          firstDate: DateTime.now().subtract(const Duration(days: 3650)),
+          lastDate: DateTime.now());
+        if (d != null) set(() => purchaseDate = d);
+      }, child: Text(dates.format(purchaseDate)))]),
       Row(children: [const Text('Vencimento: '), TextButton(onPressed: () async {
         final d = await showDatePicker(context: ctx, initialDate: due,
           firstDate: DateTime.now().subtract(const Duration(days: 365)),
@@ -358,7 +421,9 @@ Future<void> _addDebt(BuildContext context, AppStore store) async {
     actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
       FilledButton(onPressed: customer == null ? null : () => Navigator.pop(ctx, true), child: const Text('Salvar fiado'))])));
   final value = double.tryParse(amount.text.replaceAll(',', '.')) ?? 0;
-  if (ok == true && customer != null && value > 0) store.addDebt(customer!, description.text.trim(), value, due);
+  if (ok == true && customer != null && value > 0) {
+    store.addDebt(customer!, description.text.trim(), value, due, purchaseDate: purchaseDate);
+  }
   description.dispose();
   amount.dispose();
 }
@@ -479,8 +544,8 @@ pubspec=Path("pubspec.yaml")
 p=pubspec.read_text()
 if "  http:" not in p:
     p=p.replace("dependencies:\n","dependencies:\n  http: ^1.2.2\n  package_info_plus: ^8.0.2\n  url_launcher: ^6.3.1\n",1)
-p=re.sub(r"(?m)^version:.*$","version: 1.0.4+5",p,count=1)
+p=re.sub(r"(?m)^version:.*$","version: 1.0.5+6",p,count=1)
 pubspec.write_text(p)
 # Keep the About dialog version in sync with pubspec/update.json.
-s=s.replace("applicationVersion: '0.1.0'","applicationVersion: '1.0.4'")
+s=s.replace("applicationVersion: '0.1.0'","applicationVersion: '1.0.5'")
 main.write_text(s)
