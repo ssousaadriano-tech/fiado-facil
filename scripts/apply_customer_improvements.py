@@ -982,7 +982,7 @@ Future<void> _openWhatsApp(BuildContext context, String phone, String message) a
 /// Mostra um texto (cobrança, extrato ou recibo) com opções de enviar pelo
 /// WhatsApp do cliente, compartilhar em outro app ou copiar.
 Future<void> _shareTextDialog(BuildContext context, String title, String text, {String? phone}) async {
-  final hasPhone = phone != null && _normalizePhone(phone) != null;
+  final validPhone = (phone != null && _normalizePhone(phone) != null) ? phone : null;
   await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
     title: Text(title),
     content: SingleChildScrollView(child: SelectableText(text)),
@@ -1008,11 +1008,11 @@ Future<void> _shareTextDialog(BuildContext context, String title, String text, {
         icon: const Icon(Icons.share),
         label: const Text('Compartilhar'),
       ),
-      if (hasPhone)
+      if (validPhone != null)
         FilledButton.icon(
           onPressed: () {
             Navigator.pop(dialogContext);
-            _openWhatsApp(context, phone, text);
+            _openWhatsApp(context, validPhone, text);
           },
           icon: const Icon(Icons.chat),
           label: const Text('WhatsApp'),
