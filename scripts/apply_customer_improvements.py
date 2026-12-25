@@ -1831,3 +1831,168 @@ s = s.replace("Fiado Fácil", "Fiado Livre")
 s = s.replace("fiado-facil-backup-", "fiado-livre-backup-")
 main.write_text(s)
 print("Nome de exibição atualizado para Fiado Livre.")
+
+# Lembretes de cobrança: 3 dias antes, no dia e atrasados.
+# O WhatsApp não permite envio silencioso automático a partir do app do
+# comerciante (isso exigiria WhatsApp Business API + servidor). Então o app
+# detecta quem está para vencer, mostra na seção "Para cobrar" da Início com
+# mensagem pronta no tom certo e 1 toque abre o WhatsApp do cliente; o envio
+# é o toque final do comerciante. Quem já foi lembrado hoje fica marcado
+# para não repetir sem querer. Notificação local diária depende de
+# POST_NOTIFICATIONS no manifest + desugaring no Gradle, gerados pelo
+# workflow depois deste script; sem isso, o aviso é a seção na Início.
+_reminder_store_patches = [
+    (
+        "  String shopName = '';\n  String pixKey = '';\n  DateTime? lastBackupAt;",
+        "  String shopName = '';\n  String pixKey = '';\n  DateTime? lastBackupAt;\n"
+        "  bool remindersEnabled = true;\n  final Set<String> remindedKeys = {};",
+    ),
+    (
+        "    lastBackupAt = lastBackup == null ? null : DateTime.tryParse(lastBackup);",
+        "    lastBackupAt = lastBackup == null ? null : DateTime.tryParse(lastBackup);\n"
+        "    remindersEnabled = prefs!.getBool('remindersEnabled') ?? true;\n"
+        "    remindedKeys.addAll(prefs!.getStringList('remindedKeys') ?? const []);",
+    ),
+    (
+        "    await prefs?.setString('pixKey', pixKey);",
+        "    await prefs?.setString('pixKey', pixKey);\n"
+        "    await prefs?.setBool('remindersEnabled', remindersEnabled);\n"
+        "    await prefs?.setStringList('remindedKeys', remindedKeys.toList());",
+    ),
+]
+for _old, _new in _reminder_store_patches:
+    if _old not in s:
+        raise SystemExit(f"Trecho de lembretes não localizado: {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+_reminder_helpers = r'''
+
+String _reminderKey(String debtId) {
+  final now = DateTime.now();
+  return '$debtId|${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+}
+
+bool _wasRemindedToday(AppStore store, String debtId) =>
+    store.remindedKeys.contains(_reminderKey(debtId));
+
+void _markReminded(AppStore store, Iterable<Debt> debts) {
+  for (final d in debts) {
+    store.remindedKeys.add(_reminderKey(d.id));
+  }
+  // Mantém só as marcações recentes para a lista não crescer sem fim.
+  if (store.remindedKeys.length > 500) {
+    final keys = store.remindedKeys.toList()..sort();
+    store.remindedKeys.removeAll(keys.take(keys.length - 500));
+  }
+  store.save();
+}
+'''
+s += _reminder_helpers
+
+# Tom da mensagem conforme a proximidade do vencimento.
+_old_charge_intro = """  final buffer = StringBuffer()
+    ..writeln('Olá, ${customer.name}! Tudo bem?')
+    ..writeln('Passando para lembrar do seu saldo em aberto'
+        '${store.shopName.trim().isEmpty ? '' : ' aqui na ${store.shopName.trim()}'}: '
+        '*${money.format(total)}*${due == null ? '' : ', com vencimento em ${dates.format(due)}'}.');"""
+_new_charge_intro = """  final today = _dateOnly(DateTime.now());
+  final daysLeft = due == null ? null : _dateOnly(due).difference(today).inDays;
+  final opening = daysLeft == null
+      ? 'Passando para lembrar do seu saldo em aberto'
+      : daysLeft > 1
+          ? 'Só um lembrete amigável: seu saldo em aberto vence em $daysLeft dias'
+          : daysLeft == 1
+              ? 'Só um lembrete amigável: seu saldo em aberto vence amanhã'
+              : daysLeft == 0
+                  ? 'Passando para lembrar que seu saldo em aberto vence hoje'
+                  : 'Passando para lembrar do seu saldo em aberto, que venceu em ${dates.format(due!)}';
+  final buffer = StringBuffer()
+    ..writeln('Olá, ${customer.name}! Tudo bem?')
+    ..writeln('$opening'
+        '${store.shopName.trim().isEmpty ? '' : ' aqui na ${store.shopName.trim()}'}: '
+        '*${money.format(total)}*${due == null || (daysLeft != null && daysLeft < 0) ? '' : ', com vencimento em ${dates.format(due)}'}.');"""
+if _old_charge_intro not in s:
+    raise SystemExit("Trecho da mensagem de cobrança não localizado.")
+s = s.replace(_old_charge_intro, _new_charge_intro, 1)
+
+# Ao cobrar, marca os fiados como lembrados hoje.
+_old_charge_customer = """Future<void> _chargeCustomer(BuildContext context, AppStore store, Customer customer, {Debt? debt}) async {
+  final message = _chargeMessage(store, customer, debt: debt);"""
+_new_charge_customer = """Future<void> _chargeCustomer(BuildContext context, AppStore store, Customer customer, {Debt? debt}) async {
+  final message = _chargeMessage(store, customer, debt: debt);
+  _markReminded(store, debt != null ? [debt] : _openDebtsOf(store, customer.id));"""
+if _old_charge_customer not in s:
+    raise SystemExit("Função de cobrança não localizada.")
+s = s.replace(_old_charge_customer, _new_charge_customer, 1)
+
+# Início: seção "Para cobrar" com vence em até 3 dias, vence hoje e
+# atrasados; marca quem já foi lembrado hoje.
+_old_alert_calls = """      _alertSection(context, 'Vence hoje', dueToday, Colors.orange, Icons.event_available),
+      _alertSection(context, 'Atrasados', overdue, Colors.red, Icons.warning_amber),"""
+_new_alert_calls = """      if (store.remindersEnabled) ...[
+        if (dueSoon.isNotEmpty || dueToday.isNotEmpty || overdue.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          const Text('Para cobrar', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text('Toque no balão para abrir o WhatsApp do cliente com a mensagem pronta. '
+              'Quem já foi lembrado hoje fica marcado.',
+              style: TextStyle(color: Colors.black54, fontSize: 12)),
+        ],
+        _alertSection(context, 'Vence em até 3 dias', dueSoon, Colors.blue, Icons.schedule),
+        _alertSection(context, 'Vence hoje', dueToday, Colors.orange, Icons.event_available),
+        _alertSection(context, 'Atrasados', overdue, Colors.red, Icons.warning_amber),
+      ],"""
+if _old_alert_calls not in s:
+    raise SystemExit("Chamadas de alerta da Início não localizadas.")
+s = s.replace(_old_alert_calls, _new_alert_calls, 1)
+
+_old_due_lists = """    final overdue = open.where((d) => _dateOnly(d.due).isBefore(today)).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));"""
+_new_due_lists = """    final overdue = open.where((d) => _dateOnly(d.due).isBefore(today)).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));
+    final dueSoon = open.where((d) {
+      final days = _dateOnly(d.due).difference(today).inDays;
+      return days >= 1 && days <= 3;
+    }).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));"""
+if _old_due_lists not in s:
+    raise SystemExit("Listas de vencimento não localizadas.")
+s = s.replace(_old_due_lists, _new_due_lists, 1)
+
+_old_alert_subtitle = """          subtitle: Text('${d.description} • Vence ${dates.format(d.due)} • Saldo ${money.format(d.balance)}'),"""
+_new_alert_subtitle = """          subtitle: Text('${d.description} • Vence ${dates.format(d.due)} • Saldo ${money.format(d.balance)}'
+              '${_wasRemindedToday(store, d.id) ? '\\nLembrete enviado hoje ✓' : ''}'),"""
+if _old_alert_subtitle not in s:
+    raise SystemExit("Subtítulo do alerta não localizado.")
+s = s.replace(_old_alert_subtitle, _new_alert_subtitle, 1)
+
+_old_alert_icon = """            icon: const Icon(Icons.chat, color: Color(0xFF138442)),
+            onPressed: () => _chargeCustomer(context, store, customer, debt: d),"""
+_new_alert_icon = """            icon: Icon(_wasRemindedToday(store, d.id) ? Icons.mark_chat_read : Icons.chat,
+                color: const Color(0xFF138442)),
+            onPressed: () => _chargeCustomer(context, store, customer, debt: d),"""
+if _old_alert_icon not in s:
+    raise SystemExit("Ícone de cobrança do alerta não localizado.")
+s = s.replace(_old_alert_icon, _new_alert_icon, 1)
+
+# Configuração para ligar/desligar os lembretes na tela de Gestão.
+_old_tools_backup_title = """      _sectionTitle('Backup dos dados'),"""
+_new_tools_backup_title = """      _sectionTitle('Lembretes de cobrança'),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('Mostrar "Para cobrar" na Início'),
+        subtitle: const Text('Quem vence em até 3 dias, vence hoje e atrasados, '
+            'com mensagem pronta para o WhatsApp do cliente.'),
+        value: store.remindersEnabled,
+        onChanged: (v) async {
+          store.remindersEnabled = v;
+          await store.save();
+          if (mounted) setState(() {});
+        },
+      ),
+      _sectionTitle('Backup dos dados'),"""
+if _old_tools_backup_title not in s:
+    raise SystemExit("Seção de backup da Gestão não localizada.")
+s = s.replace(_old_tools_backup_title, _new_tools_backup_title, 1)
+
+main.write_text(s)
+print("Lembretes de cobrança (3 dias antes, no dia e atrasados) aplicados.")
