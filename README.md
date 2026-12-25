@@ -1,5 +1,15 @@
-# fiado-facil
-Aplicativo de controle de fiado e gestão financeira para comerciantes.
+# Fiado Livre – Caderneta
+
+Aplicativo de controle de fiado e gestão financeira para comerciantes:
+clientes, compras com data e vencimento, cobrança pelo WhatsApp com Pix,
+extrato/recibo, alertas de vencimento e backup dos dados. Sem limite de
+clientes, sem mensalidade e sem login — os dados ficam no aparelho.
+
+> O app nasceu como "Fiado Fácil" e foi renomeado para **Fiado Livre** na
+> versão 1.1.0 para se diferenciar do homônimo já existente na Play Store.
+> O repositório, o package name (`com.fiadofacil.fiado_facil`) e a release
+> `fiado-facil-latest` mantêm os nomes antigos de propósito, para preservar
+> a atualização por cima e os dados dos usuários.
 
 ## Assinatura e atualização do app
 

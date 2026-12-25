@@ -1817,3 +1817,17 @@ if _about_count != 1:
 
 main.write_text(s)
 print("Versão 1.1.0: backup, WhatsApp com Pix, alertas, extrato, busca e atualização aplicados.")
+
+# Novo nome do app: "Fiado Livre" (título de loja futuro:
+# "Fiado Livre – Caderneta"). Motivo: já existe "Fiado Fácil" de outra
+# empresa na Play Store; "Livre" comunica o diferencial (sem limite de
+# clientes, sem mensalidade, sem login). Só muda o nome de exibição nos
+# textos do app; package name/applicationId, repositório e release ficam
+# como estão para preservar atualização por cima e os dados.
+# Observação: o rótulo do ícone no Android (android:label) é gerado pelo
+# workflow (flutter create --project-name fiado_facil) depois deste script,
+# então trocá-lo exige um passo no workflow; ver relatório da entrega.
+s = s.replace("Fiado Fácil", "Fiado Livre")
+s = s.replace("fiado-facil-backup-", "fiado-livre-backup-")
+main.write_text(s)
+print("Nome de exibição atualizado para Fiado Livre.")
