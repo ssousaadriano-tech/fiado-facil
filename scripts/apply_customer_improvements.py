@@ -200,6 +200,18 @@ Future<void> _addCustomer(BuildContext context, AppStore store) async {
 
   Future<void> chooseContact(BuildContext dialogContext, StateSetter setDialogState) async {
     try {
+      // READ_CONTACTS é permissão perigosa: declarar no manifest não basta,
+      // é preciso pedir em runtime. Sem isso o plugin consulta a agenda sem
+      // permissão e o Android encerra o app (SecurityException nativa, que o
+      // try/catch do Dart não captura). readonly: só leitura, que é a única
+      // permissão declarada no manifest.
+      final granted = await FlutterContacts.requestPermission(readonly: true);
+      if (!dialogContext.mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Permissão de contatos negada. Para buscar na agenda, permita o acesso aos contatos ou cadastre o cliente manualmente.')));
+        return;
+      }
       // Abre o seletor nativo do Android/iOS, em vez de tentar listar os contatos
       // dentro do aplicativo. O próprio sistema apresenta a agenda ao usuário.
       final Contact? selected = await FlutterContacts.openExternalPick();
@@ -207,7 +219,12 @@ Future<void> _addCustomer(BuildContext context, AppStore store) async {
 
       // Alguns aparelhos retornam apenas o registro básico; recarrega os campos
       // para garantir nome e telefones antes de preencher o cadastro.
-      final contact = selected;
+      var contact = selected;
+      if (contact.phones.isEmpty) {
+        final full = await FlutterContacts.getContact(contact.id, withProperties: true);
+        if (!dialogContext.mounted) return;
+        if (full != null) contact = full;
+      }
       if (contact.phones.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Esse contato não tem telefone cadastrado. Escolha outro contato.')));
@@ -276,9 +293,23 @@ Future<void> _addDebt(BuildContext context, AppStore store) async {
 
   Future<void> chooseDebtContact(BuildContext dialogContext, StateSetter setDialog) async {
     try {
+      // Ver chooseContact: sem pedir READ_CONTACTS em runtime, o plugin
+      // consulta a agenda sem permissão e o Android mata o app.
+      final granted = await FlutterContacts.requestPermission(readonly: true);
+      if (!dialogContext.mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Permissão de contatos negada. Para buscar na agenda, permita o acesso aos contatos ou cadastre o cliente manualmente.')));
+        return;
+      }
       final Contact? selected = await FlutterContacts.openExternalPick();
       if (!dialogContext.mounted || selected == null) return;
-      final contact = selected;
+      var contact = selected;
+      if (contact.phones.isEmpty) {
+        final full = await FlutterContacts.getContact(contact.id, withProperties: true);
+        if (!dialogContext.mounted) return;
+        if (full != null) contact = full;
+      }
       if (contact.phones.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esse contato não tem telefone cadastrado.')));
         return;
@@ -448,8 +479,8 @@ pubspec=Path("pubspec.yaml")
 p=pubspec.read_text()
 if "  http:" not in p:
     p=p.replace("dependencies:\n","dependencies:\n  http: ^1.2.2\n  package_info_plus: ^8.0.2\n  url_launcher: ^6.3.1\n",1)
-p=re.sub(r"(?m)^version:.*$","version: 1.0.3+4",p,count=1)
+p=re.sub(r"(?m)^version:.*$","version: 1.0.4+5",p,count=1)
 pubspec.write_text(p)
 # Keep the About dialog version in sync with pubspec/update.json.
-s=s.replace("applicationVersion: '0.1.0'","applicationVersion: '1.0.3'")
+s=s.replace("applicationVersion: '0.1.0'","applicationVersion: '1.0.4'")
 main.write_text(s)
