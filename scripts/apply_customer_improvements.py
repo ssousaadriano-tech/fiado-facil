@@ -544,8 +544,1276 @@ pubspec=Path("pubspec.yaml")
 p=pubspec.read_text()
 if "  http:" not in p:
     p=p.replace("dependencies:\n","dependencies:\n  http: ^1.2.2\n  package_info_plus: ^8.0.2\n  url_launcher: ^6.3.1\n",1)
-p=re.sub(r"(?m)^version:.*$","version: 1.0.5+6",p,count=1)
+p=re.sub(r"(?m)^version:.*$","version: 1.1.0+7",p,count=1)
 pubspec.write_text(p)
 # Keep the About dialog version in sync with pubspec/update.json.
-s=s.replace("applicationVersion: '0.1.0'","applicationVersion: '1.0.5'")
+s=s.replace("applicationVersion: '0.1.0'","applicationVersion: '1.1.0'")
 main.write_text(s)
+
+
+# ---------------------------------------------------------------------------
+# Versão 1.1.0 (1.1 + 1.2 do plano de concorrência):
+# backup/restaurar, cobrança WhatsApp 1 toque com Pix, alertas de
+# vencimento, extrato/recibo compartilhável, busca/ordenação, histórico de
+# pagamentos e verificação de atualização robusta com botão manual.
+# Tudo entra pelo script de patch, como as melhorias anteriores, e os dados
+# já salvos (shared_preferences) continuam compatíveis: campos novos são
+# opcionais no JSON.
+# ---------------------------------------------------------------------------
+
+# Imports e dependências novas.
+_old_import = "import 'package:url_launcher/url_launcher.dart';"
+if _old_import not in s:
+    raise SystemExit("Import do url_launcher não localizado.")
+s = s.replace(_old_import, _old_import + "\nimport 'package:flutter/services.dart';\nimport 'package:share_plus/share_plus.dart';\nimport 'package:file_picker/file_picker.dart';", 1)
+pubspec = Path("pubspec.yaml")
+p = pubspec.read_text()
+if "share_plus:" not in p:
+    p = p.replace("dependencies:\n", "dependencies:\n  share_plus: ^11.0.0\n  file_picker: ^10.0.0\n", 1)
+pubspec.write_text(p)
+
+# Histórico de pagamentos: cada pagamento vira um registro com data.
+# Fiados antigos só têm o total 'paid'; nesses casos 'payments' vem vazio e
+# a tela mostra o total já pago sem detalhe, sem quebrar a carga.
+_payment_model = r'''
+class PaymentRecord {
+  PaymentRecord({required this.amount, required this.date});
+  final double amount;
+  final DateTime date;
+  Map<String, dynamic> toJson() => {'amount': amount, 'date': date.toIso8601String()};
+  factory PaymentRecord.fromJson(Map<String, dynamic> j) => PaymentRecord(
+    amount: (j['amount'] as num?)?.toDouble() ?? 0,
+    date: DateTime.tryParse((j['date'] ?? '').toString()) ?? DateTime.now());
+}
+
+'''
+if "class PaymentRecord" not in s:
+    s = s.replace("class Debt {", _payment_model + "class Debt {", 1)
+_model_patches_110 = [
+    (
+        "  DateTime? purchaseDate;",
+        "  DateTime? purchaseDate;\n  final List<PaymentRecord> payments = [];",
+    ),
+    (
+        "'purchaseDate': purchaseDate?.toIso8601String()};",
+        "'purchaseDate': purchaseDate?.toIso8601String(),\n    'payments': payments.map((p) => p.toJson()).toList()};",
+    ),
+    (
+        "    purchaseDate: j['purchaseDate'] == null ? null : DateTime.tryParse(j['purchaseDate'].toString()));",
+        "    purchaseDate: j['purchaseDate'] == null ? null : DateTime.tryParse(j['purchaseDate'].toString()))\n"
+        "    ..payments.addAll(((j['payments'] as List?) ?? const [])\n"
+        "        .map((x) => PaymentRecord.fromJson(Map<String, dynamic>.from(x as Map))));",
+    ),
+    (
+        "  void pay(Debt debt, double amount) {\n"
+        "    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();\n"
+        "    save();\n"
+        "  }",
+        "  void pay(Debt debt, double amount) {\n"
+        "    final before = debt.paid;\n"
+        "    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();\n"
+        "    final applied = debt.paid - before;\n"
+        "    if (applied > 0) {\n"
+        "      debt.payments.add(PaymentRecord(amount: applied, date: DateTime.now()));\n"
+        "    }\n"
+        "    save();\n"
+        "  }",
+    ),
+]
+for _old, _new in _model_patches_110:
+    if _old not in s:
+        raise SystemExit(f"Trecho do modelo não localizado (1.1.0): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Configurações da loja (nome + chave Pix) e data do último backup,
+# guardadas nas mesmas shared_preferences, sem tocar nos dados existentes.
+_store_patches_110 = [
+    (
+        "  final List<Customer> customers = [];\n  final List<Debt> debts = [];",
+        "  final List<Customer> customers = [];\n  final List<Debt> debts = [];\n"
+        "  String shopName = '';\n  String pixKey = '';\n  DateTime? lastBackupAt;",
+    ),
+    (
+        "    if (d != null) debts.addAll((jsonDecode(d) as List).map((x) => Debt.fromJson(x)));",
+        "    if (d != null) debts.addAll((jsonDecode(d) as List).map((x) => Debt.fromJson(x)));\n"
+        "    shopName = prefs!.getString('shopName') ?? '';\n"
+        "    pixKey = prefs!.getString('pixKey') ?? '';\n"
+        "    final lastBackup = prefs!.getString('lastBackupAt');\n"
+        "    lastBackupAt = lastBackup == null ? null : DateTime.tryParse(lastBackup);",
+    ),
+    (
+        "    await prefs?.setString('debts', jsonEncode(debts.map((x) => x.toJson()).toList()));",
+        "    await prefs?.setString('debts', jsonEncode(debts.map((x) => x.toJson()).toList()));\n"
+        "    await prefs?.setString('shopName', shopName);\n"
+        "    await prefs?.setString('pixKey', pixKey);\n"
+        "    if (lastBackupAt != null) {\n"
+        "      await prefs?.setString('lastBackupAt', lastBackupAt!.toIso8601String());\n"
+        "    }",
+    ),
+]
+for _old, _new in _store_patches_110:
+    if _old not in s:
+        raise SystemExit(f"Trecho da store não localizado (1.1.0): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Verificação de atualização robusta. A versão anterior só checava uma vez
+# na abertura, buscava no raw.githubusercontent (CDN com cache de ~5 min que
+# pode ignorar a query anti-cache) e engolia qualquer erro em silêncio — por
+# isso o aviso podia não aparecer logo após uma publicação. Agora: fonte
+# principal é a API do GitHub (sem esse cache), com fallback para o raw,
+# reverificação ao voltar para o app e botão manual com retorno sempre
+# visível (nova versão, já atualizado ou erro de conexão).
+_update_checker = r'''
+const String _appVersionLabel = '1.1.0';
+
+Future<Map<String, dynamic>?> _fetchUpdateInfo() async {
+  final stamp = DateTime.now().millisecondsSinceEpoch;
+  final sources = <Map<String, String>>[
+    {
+      'url': 'https://api.github.com/repos/ssousaadriano-tech/fiado-facil/contents/update.json?ref=main&t=$stamp',
+      'accept': 'application/vnd.github.raw+json',
+    },
+    {
+      'url': 'https://raw.githubusercontent.com/ssousaadriano-tech/fiado-facil/main/update.json?t=$stamp',
+      'accept': 'application/json',
+    },
+  ];
+  for (final source in sources) {
+    try {
+      final response = await http.get(Uri.parse(source['url']!), headers: {
+        'Accept': source['accept']!,
+        'Cache-Control': 'no-cache',
+      }).timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) continue;
+      final data = jsonDecode(response.body);
+      if (data is Map<String, dynamic> && (data['version'] ?? '').toString().isNotEmpty) {
+        return data;
+      }
+    } catch (_) {
+      // Tenta a próxima fonte; quem chama decide como avisar o usuário.
+    }
+  }
+  return null;
+}
+
+bool _isNewerVersion(String latest, int latestBuild, String current, int currentBuild) {
+  int compare(String a, String b) {
+    final aa = a.split('.').map((v) => int.tryParse(v) ?? 0).toList();
+    final bb = b.split('.').map((v) => int.tryParse(v) ?? 0).toList();
+    final length = aa.length > bb.length ? aa.length : bb.length;
+    for (var i = 0; i < length; i++) {
+      final x = i < aa.length ? aa[i] : 0;
+      final y = i < bb.length ? bb[i] : 0;
+      if (x != y) return x.compareTo(y);
+    }
+    return 0;
+  }
+  final versionCompare = compare(latest, current);
+  return versionCompare > 0 || (versionCompare == 0 && latestBuild > currentBuild);
+}
+
+Future<void> _openUpdateDownload(BuildContext context, String url) async {
+  final uri = Uri.tryParse(url);
+  var opened = false;
+  if (uri != null) {
+    try {
+      opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      opened = false;
+    }
+  }
+  if (!opened && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Não foi possível abrir o download. Verifique sua conexão e tente de novo.')));
+  }
+}
+
+/// Botão manual "Verificar atualização": sempre mostra um resultado.
+Future<void> _manualUpdateCheck(BuildContext context) async {
+  showDialog<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => const AlertDialog(
+      content: Row(children: [
+        CircularProgressIndicator(),
+        SizedBox(width: 16),
+        Expanded(child: Text('Verificando atualização...')),
+      ]),
+    ),
+  );
+  final data = await _fetchUpdateInfo();
+  final info = await PackageInfo.fromPlatform();
+  if (!context.mounted) return;
+  Navigator.of(context, rootNavigator: true).pop();
+  if (data == null) {
+    await showDialog<void>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Não foi possível verificar'),
+      content: const Text('Sem conexão com o servidor de atualizações no momento. '
+          'Confira sua internet e tente de novo.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
+    ));
+    return;
+  }
+  final latest = (data['version'] ?? '').toString();
+  final latestBuild = int.tryParse((data['build'] ?? '').toString()) ?? 0;
+  final currentBuild = int.tryParse(info.buildNumber) ?? 0;
+  final url = (data['apk_url'] ?? '').toString();
+  if (_isNewerVersion(latest, latestBuild, info.version, currentBuild) && url.startsWith('https://')) {
+    await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+      title: const Text('Nova versão disponível'),
+      content: Text('Fiado Fácil $latest está disponível (você está na ${info.version}). '
+          'Atualize para receber as melhorias. Seus dados são preservados.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Depois')),
+        FilledButton.icon(
+          onPressed: () { Navigator.pop(dialogContext); _openUpdateDownload(context, url); },
+          icon: const Icon(Icons.download),
+          label: const Text('Atualizar agora'),
+        ),
+      ],
+    ));
+  } else {
+    await showDialog<void>(context: context, builder: (_) => AlertDialog(
+      title: const Text('Você já está atualizado'),
+      content: Text('O Fiado Fácil ${info.version} é a versão mais recente.'),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Fechar'))],
+    ));
+  }
+}
+
+class FiadoUpdateChecker extends StatefulWidget {
+  const FiadoUpdateChecker({super.key, required this.child});
+  final Widget child;
+  @override
+  State<FiadoUpdateChecker> createState() => _FiadoUpdateCheckerState();
+}
+
+class _FiadoUpdateCheckerState extends State<FiadoUpdateChecker> with WidgetsBindingObserver {
+  String? _downloadUrl;
+  String? _latestVersion;
+  bool _dismissed = false;
+  DateTime? _lastCheck;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _checkForUpdate();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Ao voltar para o app, reverifica se a última checagem foi há mais de
+    // 10 minutos (ex.: ele publicou a versão e reabriu o app em seguida).
+    if (state == AppLifecycleState.resumed &&
+        (_lastCheck == null || DateTime.now().difference(_lastCheck!).inMinutes >= 10)) {
+      _checkForUpdate();
+    }
+  }
+
+  Future<void> _checkForUpdate() async {
+    _lastCheck = DateTime.now();
+    final data = await _fetchUpdateInfo();
+    if (data == null || !mounted) return;
+    final info = await PackageInfo.fromPlatform();
+    final latest = (data['version'] ?? '').toString();
+    final latestBuild = int.tryParse((data['build'] ?? '').toString()) ?? 0;
+    final currentBuild = int.tryParse(info.buildNumber) ?? 0;
+    final url = (data['apk_url'] ?? '').toString();
+    if (mounted && url.startsWith('https://') &&
+        _isNewerVersion(latest, latestBuild, info.version, currentBuild)) {
+      setState(() { _latestVersion = latest; _downloadUrl = url; _dismissed = false; });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+    widget.child,
+    if (_downloadUrl != null && !_dismissed)
+      Positioned(left: 12, right: 12, bottom: 92,
+        child: SafeArea(child: Material(elevation: 8, borderRadius: BorderRadius.circular(16),
+          color: Theme.of(context).colorScheme.surface,
+          child: Padding(padding: const EdgeInsets.all(14),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Nova versão disponível', style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              Text('Fiado Fácil $_latestVersion está disponível. Atualize para receber as melhorias. Seus dados são preservados.'),
+              const SizedBox(height: 10),
+              Row(children: [
+                TextButton(onPressed: () => setState(() => _dismissed = true), child: const Text('Depois')),
+                const Spacer(),
+                FilledButton.icon(
+                  onPressed: () => _openUpdateDownload(context, _downloadUrl!),
+                  icon: const Icon(Icons.download),
+                  label: const Text('Atualizar agora')),
+              ]),
+            ]),
+          )))),
+  ]);
+}
+'''
+s, _checker_count = re.subn(
+    r'\nclass FiadoUpdateChecker extends StatefulWidget \{.*\Z',
+    lambda match: "\n" + _update_checker,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _checker_count != 1:
+    raise SystemExit("Não foi possível substituir o verificador de atualização.")
+
+# Ajudantes compartilhados: telefone/WhatsApp, mensagens, extrato, recibo,
+# backup e tela de detalhe do cliente. Acrescentados ao fim do main.dart.
+_helpers_110 = r'''
+
+DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+double _customerBalance(AppStore store, String customerId) =>
+    store.debts.where((d) => d.customerId == customerId).fold(0.0, (s, d) => s + d.balance);
+
+List<Debt> _openDebtsOf(AppStore store, String customerId) =>
+    store.debts.where((d) => d.customerId == customerId && d.balance > 0).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));
+
+/// Normaliza telefone brasileiro para o formato do wa.me (55 + DDD + número).
+/// Retorna null se não parecer um telefone válido.
+String? _normalizePhone(String raw) {
+  var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.startsWith('0')) digits = digits.substring(1);
+  if (digits.length == 10 || digits.length == 11) digits = '55$digits';
+  if ((digits.length == 12 || digits.length == 13) && digits.startsWith('55')) return digits;
+  return null;
+}
+
+String _chargeMessage(AppStore store, Customer customer, {Debt? debt}) {
+  final open = _openDebtsOf(store, customer.id);
+  final total = debt?.balance ?? open.fold(0.0, (s, d) => s + d.balance);
+  final due = debt?.due ?? (open.isEmpty ? null : open.first.due);
+  final buffer = StringBuffer()
+    ..writeln('Olá, ${customer.name}! Tudo bem?')
+    ..writeln('Passando para lembrar do seu saldo em aberto'
+        '${store.shopName.trim().isEmpty ? '' : ' aqui na ${store.shopName.trim()}'}: '
+        '*${money.format(total)}*${due == null ? '' : ', com vencimento em ${dates.format(due)}'}.');
+  if (debt != null) {
+    buffer.writeln('Referente a: ${debt.description}'
+        '${debt.purchaseDate == null ? '' : ' (compra em ${dates.format(debt.purchaseDate!)})'}.');
+  } else if (open.length > 1) {
+    buffer.writeln('São ${open.length} compras em aberto.');
+  }
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer
+      ..writeln('Se puder pagar pelo Pix, a chave é:')
+      ..writeln(store.pixKey.trim());
+  }
+  buffer.writeln('Se já tiver pago, por favor desconsidere. Obrigado!');
+  return buffer.toString().trim();
+}
+
+String _statementText(AppStore store, Customer customer) {
+  final debts = store.debts.where((d) => d.customerId == customer.id).toList()
+    ..sort((a, b) => (a.purchaseDate ?? a.due).compareTo(b.purchaseDate ?? b.due));
+  final buffer = StringBuffer()
+    ..writeln('*Extrato de fiado${store.shopName.trim().isEmpty ? '' : ' — ${store.shopName.trim()}'}*')
+    ..writeln('Cliente: ${customer.name}')
+    ..writeln('Emitido em ${dates.format(DateTime.now())}')
+    ..writeln('------------------------------');
+  if (debts.isEmpty) {
+    buffer.writeln('Nenhuma compra lançada.');
+  }
+  for (final d in debts) {
+    buffer.writeln('${d.purchaseDate == null ? '' : '${dates.format(d.purchaseDate!)} • '}'
+        '${d.description}: ${money.format(d.amount)} '
+        '(vence ${dates.format(d.due)} • ${d.status.toLowerCase()})');
+    final recorded = d.payments.fold(0.0, (s, p) => s + p.amount);
+    if (d.paid - recorded > 0.005) {
+      buffer.writeln('  Pagamentos anteriores: ${money.format(d.paid - recorded)}');
+    }
+    for (final p in d.payments) {
+      buffer.writeln('  Pagamento em ${dates.format(p.date)}: ${money.format(p.amount)}');
+    }
+    if (d.balance > 0) buffer.writeln('  Saldo desta compra: ${money.format(d.balance)}');
+  }
+  buffer
+    ..writeln('------------------------------')
+    ..writeln('*Saldo total em aberto: ${money.format(_customerBalance(store, customer.id))}*');
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Chave Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  return buffer.toString().trim();
+}
+
+String _receiptText(AppStore store, Customer customer, Debt debt, double amount) {
+  final buffer = StringBuffer()
+    ..writeln('*Recibo de pagamento${store.shopName.trim().isEmpty ? '' : ' — ${store.shopName.trim()}'}*')
+    ..writeln('Recebemos de ${customer.name} o valor de *${money.format(amount)}* '
+        'em ${dates.format(DateTime.now())}, referente a: ${debt.description}.')
+    ..writeln(debt.balance > 0
+        ? 'Saldo restante desta compra: ${money.format(debt.balance)} (vence ${dates.format(debt.due)}).'
+        : 'Esta compra está quitada.')
+    ..writeln('Saldo total em aberto: ${money.format(_customerBalance(store, customer.id))}.')
+    ..writeln('Obrigado!');
+  return buffer.toString().trim();
+}
+
+Future<void> _openWhatsApp(BuildContext context, String phone, String message) async {
+  final normalized = _normalizePhone(phone);
+  if (normalized == null) {
+    await _shareTextDialog(context, 'Mensagem', message, phone: phone);
+    return;
+  }
+  final uri = Uri.parse('https://wa.me/$normalized?text=${Uri.encodeComponent(message)}');
+  var opened = false;
+  try {
+    opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  } catch (_) {
+    opened = false;
+  }
+  if (!opened && context.mounted) {
+    await _shareTextDialog(context, 'Mensagem', message, phone: phone);
+  }
+}
+
+/// Mostra um texto (cobrança, extrato ou recibo) com opções de enviar pelo
+/// WhatsApp do cliente, compartilhar em outro app ou copiar.
+Future<void> _shareTextDialog(BuildContext context, String title, String text, {String? phone}) async {
+  final hasPhone = phone != null && _normalizePhone(phone) != null;
+  await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+    title: Text(title),
+    content: SingleChildScrollView(child: SelectableText(text)),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Fechar')),
+      TextButton.icon(
+        onPressed: () async {
+          await Clipboard.setData(ClipboardData(text: text));
+          if (dialogContext.mounted) Navigator.pop(dialogContext);
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Mensagem copiada.')));
+          }
+        },
+        icon: const Icon(Icons.copy),
+        label: const Text('Copiar'),
+      ),
+      TextButton.icon(
+        onPressed: () async {
+          Navigator.pop(dialogContext);
+          await SharePlus.instance.share(ShareParams(text: text));
+        },
+        icon: const Icon(Icons.share),
+        label: const Text('Compartilhar'),
+      ),
+      if (hasPhone)
+        FilledButton.icon(
+          onPressed: () {
+            Navigator.pop(dialogContext);
+            _openWhatsApp(context, phone, text);
+          },
+          icon: const Icon(Icons.chat),
+          label: const Text('WhatsApp'),
+        ),
+    ],
+  ));
+}
+
+Future<void> _chargeCustomer(BuildContext context, AppStore store, Customer customer, {Debt? debt}) async {
+  final message = _chargeMessage(store, customer, debt: debt);
+  if (_normalizePhone(customer.phone) == null) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Este cliente não tem WhatsApp válido cadastrado. Você pode copiar a mensagem.')));
+    }
+    await _shareTextDialog(context, 'Cobrança para ${customer.name}', message);
+    return;
+  }
+  await _openWhatsApp(context, customer.phone, message);
+}
+
+Future<void> _registerPayment(BuildContext context, AppStore store, Debt debt) async {
+  final amount = await _amountDialog(context, 'Valor recebido', debt.balance);
+  if (amount == null || amount <= 0 || !context.mounted) return;
+  final before = debt.paid;
+  store.pay(debt, amount);
+  final applied = debt.paid - before;
+  if (applied <= 0 || !context.mounted) return;
+  final matches = store.customers.where((c) => c.id == debt.customerId);
+  final customer = matches.isEmpty ? null : matches.first;
+  if (customer == null) return;
+  final receipt = _receiptText(store, customer, debt, applied);
+  await showDialog<void>(context: context, builder: (dialogContext) => AlertDialog(
+    title: const Text('Pagamento registrado'),
+    content: SingleChildScrollView(child: SelectableText(receipt)),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Fechar')),
+      TextButton.icon(
+        onPressed: () async {
+          Navigator.pop(dialogContext);
+          await SharePlus.instance.share(ShareParams(text: receipt));
+        },
+        icon: const Icon(Icons.share),
+        label: const Text('Compartilhar recibo'),
+      ),
+      if (_normalizePhone(customer.phone) != null)
+        FilledButton.icon(
+          onPressed: () {
+            Navigator.pop(dialogContext);
+            _openWhatsApp(context, customer.phone, receipt);
+          },
+          icon: const Icon(Icons.chat),
+          label: const Text('Enviar no WhatsApp'),
+        ),
+    ],
+  ));
+}
+
+String _backupJson(AppStore store) => const JsonEncoder.withIndent('  ').convert({
+  'app': 'fiado_facil',
+  'backupVersion': 1,
+  'exportedAt': DateTime.now().toIso8601String(),
+  'shopName': store.shopName,
+  'pixKey': store.pixKey,
+  'customers': store.customers.map((c) => c.toJson()).toList(),
+  'debts': store.debts.map((d) => d.toJson()).toList(),
+});
+
+/// Valida e restaura um backup. Só substitui os dados depois de conferir o
+/// arquivo inteiro; se algo estiver errado, lança FormatException e nada muda.
+({int customers, int debts}) _restoreBackup(AppStore store, String content) {
+  final decoded = jsonDecode(content);
+  if (decoded is! Map<String, dynamic>) {
+    throw const FormatException('O arquivo não é um backup do Fiado Fácil.');
+  }
+  final rawCustomers = decoded['customers'];
+  final rawDebts = decoded['debts'];
+  if (rawCustomers is! List || rawDebts is! List) {
+    throw const FormatException('O arquivo não contém clientes e fiados.');
+  }
+  final customers = rawCustomers
+      .map((x) => Customer.fromJson(Map<String, dynamic>.from(x as Map)))
+      .toList();
+  final debts = rawDebts
+      .map((x) => Debt.fromJson(Map<String, dynamic>.from(x as Map)))
+      .toList();
+  store.customers
+    ..clear()
+    ..addAll(customers);
+  store.debts
+    ..clear()
+    ..addAll(debts);
+  store.shopName = (decoded['shopName'] ?? '').toString();
+  store.pixKey = (decoded['pixKey'] ?? '').toString();
+  store.save();
+  return (customers: customers.length, debts: debts.length);
+}
+
+Future<void> _exportBackup(BuildContext context, AppStore store) async {
+  final now = DateTime.now();
+  final stamp = '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+  final bytes = utf8.encode(_backupJson(store));
+  final result = await SharePlus.instance.share(ShareParams(
+    files: [XFile.fromData(bytes, name: 'fiado-facil-backup-$stamp.json', mimeType: 'application/json')],
+    fileNameOverrides: ['fiado-facil-backup-$stamp.json'],
+    text: 'Backup do Fiado Fácil de ${dates.format(now)}. Guarde este arquivo em local seguro.',
+  ));
+  if (result.status != ShareResultStatus.dismissed) {
+    store.lastBackupAt = now;
+    await store.save();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Backup gerado. Guarde o arquivo em local seguro (Drive, e-mail, WhatsApp para você mesmo).')));
+    }
+  }
+}
+
+Future<void> _importBackup(BuildContext context, AppStore store) async {
+  final picked = await FilePicker.platform.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: ['json'],
+    withData: true,
+  );
+  if (picked == null || picked.files.isEmpty || !context.mounted) return;
+  final bytes = picked.files.first.bytes;
+  if (bytes == null) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Não foi possível ler o arquivo escolhido.')));
+    return;
+  }
+  String content;
+  int customersCount;
+  int debtsCount;
+  try {
+    content = utf8.decode(bytes);
+    final decoded = jsonDecode(content);
+    if (decoded is! Map<String, dynamic> ||
+        decoded['customers'] is! List || decoded['debts'] is! List) {
+      throw const FormatException('Arquivo inválido.');
+    }
+    customersCount = (decoded['customers'] as List).length;
+    debtsCount = (decoded['debts'] as List).length;
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Esse arquivo não é um backup válido do Fiado Fácil. Nada foi alterado.')));
+    }
+    return;
+  }
+  final confirmed = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+    title: const Text('Restaurar backup?'),
+    content: Text('O backup tem $customersCount cliente(s) e $debtsCount fiado(s).\n\n'
+        'Restaurar SUBSTITUI todos os dados atuais do app pelos do arquivo. '
+        'Se tiver dados novos que não estão no backup, eles serão perdidos. '
+        'Na dúvida, exporte um backup dos dados atuais antes.'),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancelar')),
+      FilledButton(
+        onPressed: () => Navigator.pop(dialogContext, true),
+        child: const Text('Substituir e restaurar'),
+      ),
+    ],
+  ));
+  if (confirmed != true || !context.mounted) return;
+  try {
+    final summary = _restoreBackup(store, content);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('Backup restaurado: ${summary.customers} cliente(s) e ${summary.debts} fiado(s).')));
+  } catch (_) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Não foi possível restaurar esse arquivo. Nada foi alterado.')));
+  }
+}
+
+void _openCustomerDetail(BuildContext context, AppStore store, Customer customer) {
+  Navigator.of(context).push(MaterialPageRoute(
+    builder: (_) => CustomerDetailPage(store: store, customerId: customer.id),
+  ));
+}
+
+class CustomerDetailPage extends StatelessWidget {
+  const CustomerDetailPage({super.key, required this.store, required this.customerId});
+  final AppStore store;
+  final String customerId;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: store,
+    builder: (context, _) {
+      final matches = store.customers.where((c) => c.id == customerId);
+      if (matches.isEmpty) {
+        return Scaffold(
+          appBar: AppBar(title: const Text('Cliente')),
+          body: const Center(child: Text('Cliente não encontrado.')),
+        );
+      }
+      final customer = matches.first;
+      final debts = store.debts.where((d) => d.customerId == customer.id).toList()
+        ..sort((a, b) => b.due.compareTo(a.due));
+      final balance = _customerBalance(store, customer.id);
+      return Scaffold(
+        appBar: AppBar(title: Text(customer.name)),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Text(customer.phone.isEmpty ? 'Sem WhatsApp cadastrado' : customer.phone,
+              style: const TextStyle(color: Colors.black54)),
+          const SizedBox(height: 8),
+          Text('Saldo em aberto: ${money.format(balance)}',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(
+              onPressed: balance > 0 ? () => _chargeCustomer(context, store, customer) : null,
+              icon: const Icon(Icons.chat),
+              label: const Text('Cobrar no WhatsApp'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _shareTextDialog(
+                  context, 'Extrato de ${customer.name}', _statementText(store, customer),
+                  phone: customer.phone),
+              icon: const Icon(Icons.receipt_long),
+              label: const Text('Extrato'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _addDebt(context, store, initialCustomerId: customer.id),
+              icon: const Icon(Icons.add_card),
+              label: const Text('Adicionar fiado'),
+            ),
+          ]),
+          const SizedBox(height: 20),
+          const Text('Compras e pagamentos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          if (debts.isEmpty) const Text('Nenhum fiado lançado para este cliente.'),
+          ...debts.map((d) {
+            final recorded = d.payments.fold(0.0, (s, p) => s + p.amount);
+            return Card(color: Colors.white, child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(d.description,
+                      style: const TextStyle(fontWeight: FontWeight.w600))),
+                  Text(money.format(d.amount),
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+                Text('${d.purchaseDate == null ? '' : 'Compra em ${dates.format(d.purchaseDate!)} • '}'
+                    'Vence ${dates.format(d.due)} • ${d.status}'
+                    '${d.balance > 0 ? ' • Saldo ${money.format(d.balance)}' : ''}',
+                    style: const TextStyle(color: Colors.black54, fontSize: 13)),
+                if (d.paid - recorded > 0.005)
+                  Text('Pagamentos anteriores: ${money.format(d.paid - recorded)}',
+                      style: const TextStyle(color: Colors.black54, fontSize: 13)),
+                ...d.payments.map((p) => Text(
+                    'Pagamento em ${dates.format(p.date)}: ${money.format(p.amount)}',
+                    style: const TextStyle(color: Colors.black54, fontSize: 13))),
+                if (d.balance > 0)
+                  Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                    onPressed: () => _registerPayment(context, store, d),
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('Registrar pagamento'),
+                  )),
+              ]),
+            ));
+          }),
+        ]),
+      );
+    },
+  );
+}
+'''
+s += _helpers_110
+
+# Início com alertas "Vence hoje" e "Atrasados" e lembrete de backup.
+_dashboard_page = r'''
+class DashboardPage extends StatelessWidget {
+  const DashboardPage({super.key, required this.store, required this.onNavigate});
+  final AppStore store;
+  final ValueChanged<int> onNavigate;
+
+  Widget _alertSection(BuildContext context, String title, List<Debt> debts, Color color, IconData icon) {
+    if (debts.isEmpty) return const SizedBox.shrink();
+    final total = debts.fold(0.0, (s, d) => s + d.balance);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 18),
+      Row(children: [
+        Icon(icon, color: color),
+        const SizedBox(width: 8),
+        Expanded(child: Text('$title (${debts.length})',
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold))),
+        Text(money.format(total), style: TextStyle(fontWeight: FontWeight.bold, color: color)),
+      ]),
+      const SizedBox(height: 8),
+      ...debts.map((d) {
+        final matches = store.customers.where((c) => c.id == d.customerId);
+        final customer = matches.isEmpty ? null : matches.first;
+        return Card(color: Colors.white, child: ListTile(
+          leading: CircleAvatar(backgroundColor: color.withOpacity(.12), child: Icon(Icons.receipt_long, color: color)),
+          title: Text(store.customerName(d.customerId)),
+          subtitle: Text('${d.description} • Vence ${dates.format(d.due)} • Saldo ${money.format(d.balance)}'),
+          trailing: customer == null ? null : IconButton(
+            tooltip: 'Cobrar no WhatsApp',
+            icon: const Icon(Icons.chat, color: Color(0xFF138442)),
+            onPressed: () => _chargeCustomer(context, store, customer, debt: d),
+          ),
+          onTap: customer == null ? null : () => _openCustomerDetail(context, store, customer),
+        ));
+      }),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final today = _dateOnly(DateTime.now());
+    final open = store.debts.where((d) => d.balance > 0).toList();
+    final dueToday = open.where((d) => _dateOnly(d.due) == today).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));
+    final overdue = open.where((d) => _dateOnly(d.due).isBefore(today)).toList()
+      ..sort((a, b) => a.due.compareTo(b.due));
+    final needsBackup = store.lastBackupAt == null ||
+        DateTime.now().difference(store.lastBackupAt!).inDays >= 7;
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF087B39), Color(0xFF20B85A)]),
+        borderRadius: BorderRadius.circular(22)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('CONTAS A RECEBER', style: TextStyle(color: Colors.white70, letterSpacing: 1)),
+          const SizedBox(height: 8),
+          Text(money.format(store.totalReceivable), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          Text('${store.debts.length} lançamentos • ${store.customers.length} clientes',
+            style: const TextStyle(color: Colors.white)),
+        ])),
+      if (needsBackup) ...[
+        const SizedBox(height: 12),
+        Card(color: const Color(0xFFFFF4E0), child: ListTile(
+          leading: const Icon(Icons.backup_outlined, color: Colors.orange),
+          title: Text(store.lastBackupAt == null
+              ? 'Você ainda não fez backup'
+              : 'Último backup em ${dates.format(store.lastBackupAt!)}'),
+          subtitle: const Text('Faça backup para não perder seus fiados se trocar ou perder o celular.'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => onNavigate(3),
+        )),
+      ],
+      _alertSection(context, 'Vence hoje', dueToday, Colors.orange, Icons.event_available),
+      _alertSection(context, 'Atrasados', overdue, Colors.red, Icons.warning_amber),
+      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(child: _metric('Vencidos', store.overdue, Colors.red, Icons.warning_amber)),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Perto de vencer', store.nearDue, Colors.orange, Icons.event)),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _metric('Já recebido', store.received, Colors.green, Icons.check_circle_outline)),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Clientes', store.customers.length.toDouble(), Colors.blue, Icons.people_outline, numeric: false)),
+      ]),
+      const SizedBox(height: 22),
+      const Text('Acesso rápido', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 10),
+      _actionTile(context, Icons.person_add_alt, 'Cadastrar cliente', 'Adicione um cliente e seu WhatsApp', () => onNavigate(1)),
+      _actionTile(context, Icons.add_card, 'Lançar novo fiado', 'Registre uma venda e vencimento', () => onNavigate(2)),
+      _actionTile(context, Icons.backup_outlined, 'Backup e configurações', 'Chave Pix, backup e atualização', () => onNavigate(3)),
+    ]);
+  }
+}
+
+'''
+s, _dash_count = re.subn(
+    r'class DashboardPage extends StatelessWidget \{.*?(?=\nWidget _metric\()',
+    lambda match: _dashboard_page,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _dash_count != 1:
+    raise SystemExit("Não foi possível atualizar a tela inicial.")
+
+# Clientes com busca e ordenação; toque abre o detalhe (cobrar, extrato,
+# histórico). Mantém atalhos de adicionar fiado e excluir.
+_customers_page = r'''
+class CustomersPage extends StatefulWidget {
+  const CustomersPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<CustomersPage> createState() => _CustomersPageState();
+}
+
+class _CustomersPageState extends State<CustomersPage> {
+  final _search = TextEditingController();
+  String _sort = 'nome';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final query = _search.text.trim().toLowerCase();
+    final customers = store.customers
+        .where((c) => query.isEmpty ||
+            c.name.toLowerCase().contains(query) || c.phone.contains(query))
+        .toList();
+    if (_sort == 'saldo') {
+      customers.sort((a, b) =>
+          _customerBalance(store, b.id).compareTo(_customerBalance(store, a.id)));
+    } else {
+      customers.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 4), child: Row(children: [
+        Expanded(child: TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Buscar cliente por nome ou telefone',
+            prefixIcon: const Icon(Icons.search),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        )),
+        const SizedBox(width: 8),
+        DropdownButton<String>(
+          value: _sort,
+          items: const [
+            DropdownMenuItem(value: 'nome', child: Text('Nome')),
+            DropdownMenuItem(value: 'saldo', child: Text('Maior saldo')),
+          ],
+          onChanged: (v) { if (v != null) setState(() => _sort = v); },
+        ),
+      ])),
+      Expanded(child: customers.isEmpty
+        ? Center(child: Text(store.customers.isEmpty
+            ? 'Nenhum cliente cadastrado. Toque em Cliente para começar.'
+            : 'Nenhum cliente encontrado para essa busca.'))
+        : ListView(padding: const EdgeInsets.all(12), children: customers.map((c) {
+          final balance = _customerBalance(store, c.id);
+          return Card(color: Colors.white, child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.person)),
+            title: Text(c.name),
+            subtitle: Text('${c.phone.isEmpty ? "Sem WhatsApp cadastrado" : c.phone}\nSaldo em aberto: ${money.format(balance)}'),
+            isThreeLine: true,
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: 'Cobrar no WhatsApp',
+                icon: const Icon(Icons.chat, color: Color(0xFF138442)),
+                onPressed: balance > 0 ? () => _chargeCustomer(context, store, c) : null,
+              ),
+              IconButton(
+                tooltip: 'Adicionar fiado',
+                icon: const Icon(Icons.add_card, color: Color(0xFF138442)),
+                onPressed: () => _addDebt(context, store, initialCustomerId: c.id),
+              ),
+              IconButton(
+                tooltip: 'Excluir cliente',
+                icon: const Icon(Icons.delete_forever_outlined, color: Colors.red),
+                onPressed: () => _confirmDeleteCustomer(context, store, c, balance),
+              ),
+            ]),
+            onTap: () => _openCustomerDetail(context, store, c),
+          ));
+        }).toList())),
+    ]);
+  }
+}
+
+'''
+s, _customers_count = re.subn(
+    r'class CustomersPage extends StatelessWidget \{.*?(?=\nFuture<void> _confirmDeleteCustomer\()',
+    lambda match: _customers_page,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _customers_count != 1:
+    raise SystemExit("Não foi possível atualizar a tela de clientes (busca).")
+
+# Fiados com busca e ordenação; cobrança vira WhatsApp 1 toque com Pix e o
+# pagamento gera recibo compartilhável.
+_debts_page = r'''
+class DebtsPage extends StatefulWidget {
+  const DebtsPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<DebtsPage> createState() => _DebtsPageState();
+}
+
+class _DebtsPageState extends State<DebtsPage> {
+  final _search = TextEditingController();
+  String _sort = 'vencimento';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final query = _search.text.trim().toLowerCase();
+    final debts = store.debts.where((d) => query.isEmpty ||
+        store.customerName(d.customerId).toLowerCase().contains(query) ||
+        d.description.toLowerCase().contains(query)).toList();
+    if (_sort == 'saldo') {
+      debts.sort((a, b) => b.balance.compareTo(a.balance));
+    } else if (_sort == 'nome') {
+      debts.sort((a, b) => store.customerName(a.customerId).toLowerCase()
+          .compareTo(store.customerName(b.customerId).toLowerCase()));
+    } else {
+      debts.sort((a, b) => a.due.compareTo(b.due));
+    }
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 4), child: Row(children: [
+        Expanded(child: TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Buscar por cliente ou descrição',
+            prefixIcon: const Icon(Icons.search),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        )),
+        const SizedBox(width: 8),
+        DropdownButton<String>(
+          value: _sort,
+          items: const [
+            DropdownMenuItem(value: 'vencimento', child: Text('Vencimento')),
+            DropdownMenuItem(value: 'saldo', child: Text('Maior saldo')),
+            DropdownMenuItem(value: 'nome', child: Text('Nome')),
+          ],
+          onChanged: (v) { if (v != null) setState(() => _sort = v); },
+        ),
+      ])),
+      Expanded(child: debts.isEmpty
+        ? Center(child: Text(store.debts.isEmpty
+            ? 'Nenhum fiado lançado.'
+            : 'Nenhum fiado encontrado para essa busca.'))
+        : ListView(padding: const EdgeInsets.all(12), children: debts.map((d) {
+          final color = d.status == 'Vencido'
+              ? Colors.red
+              : d.status == 'Perto de vencer' ? Colors.orange : Colors.green;
+          final purchase = d.purchaseDate == null
+              ? ''
+              : 'Compra em ${dates.format(d.purchaseDate!)} • ';
+          final matches = store.customers.where((x) => x.id == d.customerId);
+          final customer = matches.isEmpty ? null : matches.first;
+          return Card(color: Colors.white, child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: color.withOpacity(.12),
+              child: Icon(Icons.receipt_long, color: color),
+            ),
+            title: Text(store.customerName(d.customerId)),
+            subtitle: Text('${d.description} • ${purchase}Vence ${dates.format(d.due)}\n${d.status} • Saldo ${money.format(d.balance)}'),
+            isThreeLine: true,
+            onTap: customer == null ? null : () => _openCustomerDetail(context, store, customer),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(
+                tooltip: 'Excluir fiado',
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                onPressed: () => _confirmDeleteDebt(context, store, d),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (v) async {
+                  if (v == 'pay') {
+                    await _registerPayment(context, store, d);
+                  } else if (v == 'add') {
+                    _addDebt(context, store, initialCustomerId: d.customerId);
+                  } else if (v == 'remind' && customer != null) {
+                    await _chargeCustomer(context, store, customer, debt: d);
+                  } else if (v == 'statement' && customer != null) {
+                    await _shareTextDialog(context, 'Extrato de ${customer.name}',
+                        _statementText(store, customer), phone: customer.phone);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'add', child: Text('Adicionar fiado para este cliente')),
+                  PopupMenuItem(value: 'pay', child: Text('Registrar pagamento')),
+                  PopupMenuItem(value: 'remind', child: Text('Cobrar no WhatsApp')),
+                  PopupMenuItem(value: 'statement', child: Text('Extrato do cliente')),
+                ],
+              ),
+            ]),
+          ));
+        }).toList())),
+    ]);
+  }
+}
+
+'''
+s, _debts_count = re.subn(
+    r'class DebtsPage extends StatelessWidget \{.*?(?=\nFuture<void> _confirmDeleteDebt\()',
+    lambda match: _debts_page,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _debts_count != 1:
+    raise SystemExit("Não foi possível atualizar a tela de fiados (busca).")
+
+# Gestão ganha configurações da loja (nome + Pix), backup/restaurar e botão
+# de verificar atualização, mantendo precificação e resumo financeiro.
+_tools_page = r'''
+class ToolsPage extends StatefulWidget {
+  const ToolsPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<ToolsPage> createState() => _ToolsPageState();
+}
+
+class _ToolsPageState extends State<ToolsPage> {
+  final cost = TextEditingController(text: '50');
+  final expenses = TextEditingController(text: '5');
+  final margin = TextEditingController(text: '30');
+  final tax = TextEditingController(text: '8');
+  late final TextEditingController shopName;
+  late final TextEditingController pixKey;
+
+  @override
+  void initState() {
+    super.initState();
+    shopName = TextEditingController(text: widget.store.shopName);
+    pixKey = TextEditingController(text: widget.store.pixKey);
+  }
+
+  @override
+  void dispose() {
+    cost.dispose();
+    expenses.dispose();
+    margin.dispose();
+    tax.dispose();
+    shopName.dispose();
+    pixKey.dispose();
+    super.dispose();
+  }
+
+  double get n => double.tryParse(cost.text.replaceAll(',', '.')) ?? 0;
+  double get e => double.tryParse(expenses.text.replaceAll(',', '.')) ?? 0;
+  double get m => (double.tryParse(margin.text.replaceAll(',', '.')) ?? 0) / 100;
+  double get t => (double.tryParse(tax.text.replaceAll(',', '.')) ?? 0) / 100;
+  double get price => (1 - m - t) <= 0 ? 0 : (n + e) / (1 - m - t);
+
+  Widget _sectionTitle(String title) => Padding(
+    padding: const EdgeInsets.only(top: 22, bottom: 10),
+    child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    return ListView(padding: const EdgeInsets.all(16), children: [
+      const Text('Configurações da loja', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+      const Text('Usadas nas cobranças pelo WhatsApp, extratos e recibos.'),
+      const SizedBox(height: 14),
+      TextField(
+        controller: shopName,
+        decoration: InputDecoration(
+          labelText: 'Nome da loja / comerciante',
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      TextField(
+        controller: pixKey,
+        decoration: InputDecoration(
+          labelText: 'Chave Pix para receber',
+          hintText: 'CPF, telefone, e-mail ou chave aleatória',
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      FilledButton.icon(
+        onPressed: () async {
+          store.shopName = shopName.text.trim();
+          store.pixKey = pixKey.text.trim();
+          await store.save();
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Configurações salvas.')));
+          }
+        },
+        icon: const Icon(Icons.save),
+        label: const Text('Salvar configurações'),
+      ),
+      _sectionTitle('Backup dos dados'),
+      Text(store.lastBackupAt == null
+          ? 'Você ainda não fez backup. Se trocar ou perder o celular, os fiados somem junto. '
+              'Exporte o backup e guarde o arquivo em local seguro.'
+          : 'Último backup em ${dates.format(store.lastBackupAt!)}. '
+              'Guarde o arquivo em local seguro (Drive, e-mail, WhatsApp para você mesmo).'),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: FilledButton.icon(
+          onPressed: () async {
+            await _exportBackup(context, store);
+            if (mounted) setState(() {});
+          },
+          icon: const Icon(Icons.upload_file),
+          label: const Text('Exportar backup'),
+        )),
+        const SizedBox(width: 10),
+        Expanded(child: OutlinedButton.icon(
+          onPressed: () async {
+            await _importBackup(context, store);
+            if (mounted) {
+              setState(() {
+                shopName.text = store.shopName;
+                pixKey.text = store.pixKey;
+              });
+            }
+          },
+          icon: const Icon(Icons.download),
+          label: const Text('Restaurar backup'),
+        )),
+      ]),
+      _sectionTitle('Atualização do aplicativo'),
+      Text('Versão instalada: $_appVersionLabel'),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => _manualUpdateCheck(context),
+        icon: const Icon(Icons.system_update),
+        label: const Text('Verificar atualização'),
+      ),
+      _sectionTitle('Precificação inteligente'),
+      const Text('Simulação gerencial. Confirme alíquotas e tratamento fiscal com seu contador.'),
+      const SizedBox(height: 14),
+      _numberField('Custo do produto (R\$)', cost, () => setState(() {})),
+      _numberField('Despesas por unidade (R\$)', expenses, () => setState(() {})),
+      _numberField('Margem desejada (%)', margin, () => setState(() {})),
+      _numberField('Tributos estimados sobre venda (%)', tax, () => setState(() {})),
+      const SizedBox(height: 12),
+      Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: const Color(0xFFE5F5E9),
+        borderRadius: BorderRadius.circular(18)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('PREÇO DE VENDA SUGERIDO', style: TextStyle(color: Color(0xFF176B37), fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Text(money.format(price), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: Color(0xFF176B37))),
+        Text('Custo + despesas: ${money.format(n+e)} • Margem alvo: ${(m*100).toStringAsFixed(1)}%'),
+      ])),
+      _sectionTitle('Resumo financeiro'),
+      _dreRow('Vendas lançadas (fiados)', store.debts.fold(0.0, (s, d) => s + d.amount)),
+      _dreRow('Pagamentos recebidos', store.received),
+      _dreRow('Contas ainda a receber', store.totalReceivable),
+      _dreRow('Valores vencidos', store.overdue),
+      const SizedBox(height: 10),
+      const Text('Esta é uma visão inicial de contas a receber, não uma DRE contábil completa.',
+        style: TextStyle(fontSize: 12, color: Colors.black54)),
+    ]);
+  }
+}
+
+'''
+s, _tools_count = re.subn(
+    r'class ToolsPage extends StatefulWidget \{.*?(?=\nWidget _numberField\()',
+    lambda match: _tools_page,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _tools_count != 1:
+    raise SystemExit("Não foi possível atualizar a tela de gestão.")
+
+# Sobre com versão atual e botão manual de verificar atualização.
+_about_dialog = r'''
+void _showAbout(BuildContext context) => showDialog<void>(
+  context: context,
+  builder: (dialogContext) => AlertDialog(
+    title: const Text('Fiado Fácil'),
+    content: const Text('Versão $_appVersionLabel\n\n'
+        'Controle de fiado para comerciantes: clientes, compras, vencimentos, '
+        'cobrança pelo WhatsApp com Pix e backup dos dados.'),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Fechar')),
+      FilledButton.icon(
+        onPressed: () {
+          Navigator.pop(dialogContext);
+          _manualUpdateCheck(context);
+        },
+        icon: const Icon(Icons.system_update),
+        label: const Text('Verificar atualização'),
+      ),
+    ],
+  ),
+);
+
+'''
+s, _about_count = re.subn(
+    r'void _showAbout\(BuildContext context\) => showAboutDialog\(.*?\n\n(?=class DashboardPage)',
+    lambda match: _about_dialog,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _about_count != 1:
+    raise SystemExit("Não foi possível atualizar o diálogo Sobre.")
+
+main.write_text(s)
+print("Versão 1.1.0: backup, WhatsApp com Pix, alertas, extrato, busca e atualização aplicados.")
