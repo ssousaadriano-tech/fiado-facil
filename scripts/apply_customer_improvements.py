@@ -1996,3 +1996,396 @@ s = s.replace(_old_tools_backup_title, _new_tools_backup_title, 1)
 
 main.write_text(s)
 print("Lembretes de cobrança (3 dias antes, no dia e atrasados) aplicados.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.1.1: editar fiado e uma linha por cliente na aba Fiados.
+# Pedidos do Adriano ao testar a 1.1.0: corrigir um fiado lançado errado
+# (descrição, valor, data da compra, vencimento) direto no detalhe do
+# cliente, e agrupar os fiados do mesmo cliente num card só na aba Fiados
+# (antes cada compra virava uma linha). Nenhum dado muda de formato: a
+# edição só atualiza os campos existentes do lançamento.
+# ---------------------------------------------------------------------------
+
+# Métodos de edição na store. O valor nunca fica menor que o já pago:
+# o diálogo bloqueia com mensagem clara e aqui há uma trava de segurança
+# para o saldo nunca ficar negativo.
+_old_delete_debt = """  void deleteDebt(String debtId) {
+    debts.removeWhere((d) => d.id == debtId);
+    save();
+  }"""
+_new_delete_debt = """  void deleteDebt(String debtId) {
+    debts.removeWhere((d) => d.id == debtId);
+    save();
+  }
+
+  void updateDebt(Debt debt, {required String description, required double amount,
+      required DateTime due, DateTime? purchaseDate}) {
+    debt.description = description;
+    debt.amount = amount < debt.paid ? debt.paid : amount;
+    debt.due = due;
+    debt.purchaseDate = purchaseDate;
+    save();
+  }
+
+  void updateCustomer(Customer customer, {required String name, required String phone}) {
+    customer.name = name;
+    customer.phone = phone;
+    save();
+  }"""
+if _old_delete_debt not in s:
+    raise SystemExit("Método deleteDebt não localizado (1.1.1).")
+s = s.replace(_old_delete_debt, _new_delete_debt, 1)
+
+# Diálogos de edição (fiado e cliente), no mesmo padrão visual do Novo fiado.
+_edit_helpers = r'''
+
+Future<void> _editDebt(BuildContext context, AppStore store, Debt debt) async {
+  final description = TextEditingController(text: debt.description);
+  final amount = TextEditingController(
+      text: debt.amount.toStringAsFixed(2).replaceAll('.', ','));
+  DateTime? purchaseDate = debt.purchaseDate;
+  DateTime due = debt.due;
+  String? error;
+
+  double? parseAmount(String raw) {
+    var t = raw.trim().replaceAll(' ', '').replaceAll('R\$', '');
+    if (t.contains(',')) t = t.replaceAll('.', '').replaceAll(',', '.');
+    return double.tryParse(t);
+  }
+
+  DateTime clampDate(DateTime d, DateTime first, DateTime last) =>
+      d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
+
+  final ok = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, set) => AlertDialog(
+        title: const Text('Editar fiado'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: description,
+              decoration: const InputDecoration(labelText: 'Descrição')),
+          TextField(controller: amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Valor (R\$)')),
+          if (debt.paid > 0) ...[
+            const SizedBox(height: 6),
+            Align(alignment: Alignment.centerLeft, child: Text(
+              'Já pago neste fiado: ${money.format(debt.paid)}. '
+              'O valor não pode ficar menor que isso.',
+              style: const TextStyle(color: Colors.black54, fontSize: 12))),
+          ],
+          const SizedBox(height: 10),
+          Row(children: [const Text('Data da compra: '), TextButton(onPressed: () async {
+            final first = DateTime.now().subtract(const Duration(days: 3650));
+            final last = DateTime.now();
+            final d = await showDatePicker(context: ctx,
+                initialDate: clampDate(purchaseDate ?? last, first, last),
+                firstDate: first, lastDate: last);
+            if (d != null) set(() => purchaseDate = d);
+          }, child: Text(purchaseDate == null ? 'Não informada' : dates.format(purchaseDate!)))]),
+          Row(children: [const Text('Vencimento: '), TextButton(onPressed: () async {
+            final first = DateTime.now().subtract(const Duration(days: 3650));
+            final last = DateTime.now().add(const Duration(days: 3650));
+            final d = await showDatePicker(context: ctx,
+                initialDate: clampDate(due, first, last),
+                firstDate: first, lastDate: last);
+            if (d != null) set(() => due = d);
+          }, child: Text(dates.format(due)))]),
+          if (error != null) ...[
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerLeft, child: Text(error!,
+                style: const TextStyle(color: Colors.red, fontSize: 13))),
+          ],
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            final value = parseAmount(amount.text);
+            if (value == null || value <= 0) {
+              set(() => error = 'Informe um valor maior que zero.');
+            } else if (value < debt.paid - 0.005) {
+              set(() => error = 'Já foram pagos ${money.format(debt.paid)} neste fiado, '
+                  'então o valor não pode ser menor que isso.');
+            } else {
+              Navigator.pop(ctx, true);
+            }
+          }, child: const Text('Salvar alterações')),
+        ],
+      )));
+  final value = parseAmount(amount.text);
+  if (ok == true && value != null && value > 0) {
+    final desc = description.text.trim();
+    store.updateDebt(debt,
+        description: desc.isEmpty ? 'Compra' : desc,
+        amount: value, due: due, purchaseDate: purchaseDate);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Fiado atualizado.')));
+    }
+  }
+  description.dispose();
+  amount.dispose();
+}
+
+Future<void> _editCustomer(BuildContext context, AppStore store, Customer customer) async {
+  final name = TextEditingController(text: customer.name);
+  final phone = TextEditingController(text: customer.phone);
+  String? error;
+  final ok = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, set) => AlertDialog(
+        title: const Text('Editar cliente'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: name,
+              decoration: const InputDecoration(labelText: 'Nome')),
+          TextField(controller: phone,
+              keyboardType: TextInputType.phone,
+              decoration: const InputDecoration(labelText: 'WhatsApp / telefone')),
+          if (error != null) ...[
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerLeft, child: Text(error!,
+                style: const TextStyle(color: Colors.red, fontSize: 13))),
+          ],
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            if (name.text.trim().isEmpty) {
+              set(() => error = 'Informe o nome do cliente.');
+            } else {
+              Navigator.pop(ctx, true);
+            }
+          }, child: const Text('Salvar alterações')),
+        ],
+      )));
+  if (ok == true && name.text.trim().isNotEmpty) {
+    store.updateCustomer(customer, name: name.text.trim(), phone: phone.text.trim());
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cliente atualizado.')));
+    }
+  }
+  name.dispose();
+  phone.dispose();
+}
+'''
+s += _edit_helpers
+
+# Detalhe do cliente: botão de editar o cliente na barra superior e, em
+# cada compra, Editar / Excluir ao lado de Registrar pagamento. A exclusão
+# fica por compra aqui, já que o card agrupado da aba Fiados não exclui.
+_old_detail_appbar = "        appBar: AppBar(title: Text(customer.name)),"
+_new_detail_appbar = """        appBar: AppBar(title: Text(customer.name), actions: [
+          IconButton(
+            tooltip: 'Editar cliente',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editCustomer(context, store, customer),
+          ),
+        ]),"""
+if _old_detail_appbar not in s:
+    raise SystemExit("Barra do detalhe do cliente não localizada (1.1.1).")
+s = s.replace(_old_detail_appbar, _new_detail_appbar, 1)
+
+_old_detail_actions = """                if (d.balance > 0)
+                  Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                    onPressed: () => _registerPayment(context, store, d),
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('Registrar pagamento'),
+                  )),"""
+_new_detail_actions = """                Align(alignment: Alignment.centerRight, child: Wrap(spacing: 4, children: [
+                  TextButton.icon(
+                    onPressed: () => _editDebt(context, store, d),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Editar'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _confirmDeleteDebt(context, store, d),
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    label: const Text('Excluir', style: TextStyle(color: Colors.red)),
+                  ),
+                  if (d.balance > 0)
+                    TextButton.icon(
+                      onPressed: () => _registerPayment(context, store, d),
+                      icon: const Icon(Icons.payments_outlined),
+                      label: const Text('Registrar pagamento'),
+                    ),
+                ])),"""
+if _old_detail_actions not in s:
+    raise SystemExit("Ações da compra no detalhe não localizadas (1.1.1).")
+s = s.replace(_old_detail_actions, _new_detail_actions, 1)
+
+# Aba Fiados: uma linha por cliente. O card soma o saldo em aberto, conta
+# as compras em aberto e mostra o vencimento mais próximo e o status mais
+# urgente; tocar abre o detalhe, onde cada compra pode ser editada, paga
+# ou excluída. Cliente com tudo pago continua na lista (histórico), no fim
+# da ordenação por vencimento, com status Quitado.
+_debts_page_grouped = r'''
+class _CustomerDebtGroup {
+  _CustomerDebtGroup(this.customer, this.debts);
+  final Customer customer;
+  final List<Debt> debts;
+  List<Debt> get open => debts.where((d) => d.balance > 0).toList()
+    ..sort((a, b) => a.due.compareTo(b.due));
+  double get balance => debts.fold(0.0, (s, d) => s + d.balance);
+  DateTime? get nearestDue => open.isEmpty ? null : open.first.due;
+  String get status {
+    if (balance <= 0) return 'Quitado';
+    final today = _dateOnly(DateTime.now());
+    if (open.any((d) => _dateOnly(d.due).isBefore(today))) return 'Vencido';
+    if (open.any((d) => _dateOnly(d.due) == today)) return 'Vence hoje';
+    if (open.any((d) => _dateOnly(d.due).difference(today).inDays <= 3)) {
+      return 'Perto de vencer';
+    }
+    return 'Em dia';
+  }
+}
+
+class DebtsPage extends StatefulWidget {
+  const DebtsPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<DebtsPage> createState() => _DebtsPageState();
+}
+
+class _DebtsPageState extends State<DebtsPage> {
+  final _search = TextEditingController();
+  String _sort = 'vencimento';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final query = _search.text.trim().toLowerCase();
+    final groups = <_CustomerDebtGroup>[];
+    for (final customer in store.customers) {
+      final debts = store.debts.where((d) => d.customerId == customer.id).toList();
+      if (debts.isEmpty) continue;
+      if (query.isNotEmpty &&
+          !customer.name.toLowerCase().contains(query) &&
+          !debts.any((d) => d.description.toLowerCase().contains(query))) {
+        continue;
+      }
+      groups.add(_CustomerDebtGroup(customer, debts));
+    }
+    if (_sort == 'saldo') {
+      groups.sort((a, b) => b.balance.compareTo(a.balance));
+    } else if (_sort == 'nome') {
+      groups.sort((a, b) => a.customer.name.toLowerCase()
+          .compareTo(b.customer.name.toLowerCase()));
+    } else {
+      groups.sort((a, b) {
+        final ad = a.nearestDue;
+        final bd = b.nearestDue;
+        if (ad == null && bd == null) {
+          return a.customer.name.toLowerCase().compareTo(b.customer.name.toLowerCase());
+        }
+        if (ad == null) return 1;
+        if (bd == null) return -1;
+        return ad.compareTo(bd);
+      });
+    }
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 4), child: Row(children: [
+        Expanded(child: TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Buscar por cliente ou descrição',
+            prefixIcon: const Icon(Icons.search),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        )),
+        const SizedBox(width: 8),
+        DropdownButton<String>(
+          value: _sort,
+          items: const [
+            DropdownMenuItem(value: 'vencimento', child: Text('Vencimento')),
+            DropdownMenuItem(value: 'saldo', child: Text('Maior saldo')),
+            DropdownMenuItem(value: 'nome', child: Text('Nome')),
+          ],
+          onChanged: (v) { if (v != null) setState(() => _sort = v); },
+        ),
+      ])),
+      Expanded(child: groups.isEmpty
+        ? Center(child: Text(store.debts.isEmpty
+            ? 'Nenhum fiado lançado.'
+            : 'Nenhum fiado encontrado para essa busca.'))
+        : ListView(padding: const EdgeInsets.all(12), children: groups.map((g) {
+          final customer = g.customer;
+          final status = g.status;
+          final color = status == 'Vencido'
+              ? Colors.red
+              : (status == 'Vence hoje' || status == 'Perto de vencer')
+                  ? Colors.orange
+                  : status == 'Quitado' ? Colors.grey : Colors.green;
+          final shown = (g.open.isEmpty ? g.debts : g.open)
+              .map((d) => d.description).toSet().take(2).join(', ');
+          final more = (g.open.isEmpty ? g.debts : g.open).length > 2 ? '…' : '';
+          final count = g.open.length;
+          final line1 = count == 0
+              ? '$shown$more • Tudo pago'
+              : '$shown$more • $count ${count == 1 ? 'compra' : 'compras'} em aberto';
+          final line2 = '$status'
+              '${g.nearestDue == null ? '' : ' • Vence ${dates.format(g.nearestDue!)}'}'
+              ' • Saldo ${money.format(g.balance)}';
+          return Card(color: Colors.white, child: ListTile(
+            leading: CircleAvatar(
+              backgroundColor: color.withOpacity(.12),
+              child: Icon(Icons.receipt_long, color: color),
+            ),
+            title: Text(customer.name),
+            subtitle: Text('$line1\n$line2'),
+            isThreeLine: true,
+            onTap: () => _openCustomerDetail(context, store, customer),
+            trailing: PopupMenuButton<String>(
+              onSelected: (v) async {
+                if (v == 'add') {
+                  _addDebt(context, store, initialCustomerId: customer.id);
+                } else if (v == 'remind') {
+                  await _chargeCustomer(context, store, customer);
+                } else if (v == 'statement') {
+                  await _shareTextDialog(context, 'Extrato de ${customer.name}',
+                      _statementText(store, customer), phone: customer.phone);
+                }
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(value: 'add',
+                    child: Text('Adicionar fiado para este cliente')),
+                if (g.balance > 0)
+                  const PopupMenuItem(value: 'remind', child: Text('Cobrar no WhatsApp')),
+                const PopupMenuItem(value: 'statement', child: Text('Extrato do cliente')),
+              ],
+            ),
+          ));
+        }).toList())),
+    ]);
+  }
+}
+
+'''
+s, _grouped_count = re.subn(
+    r'class DebtsPage extends StatefulWidget \{.*?(?=\nFuture<void> _confirmDeleteDebt\()',
+    lambda match: _debts_page_grouped,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _grouped_count != 1:
+    raise SystemExit("Não foi possível agrupar a tela de fiados por cliente (1.1.1).")
+
+# Versão 1.1.1 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.1.0'", "'1.1.1'")
+_pubspec_111 = Path("pubspec.yaml")
+_p111 = _pubspec_111.read_text()
+if "version: 1.1.0+7" not in _p111:
+    raise SystemExit("Versão do pubspec não localizada (1.1.1).")
+_pubspec_111.write_text(_p111.replace("version: 1.1.0+7", "version: 1.1.1+8", 1))
+
+main.write_text(s)
+print("Versão 1.1.1: editar fiado/cliente e fiados agrupados por cliente aplicados.")
