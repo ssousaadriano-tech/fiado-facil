@@ -4250,3 +4250,320 @@ s = s.replace(_old_backup_buttons_end, _new_backup_buttons_end, 1)
 
 main.write_text(s)
 print("Proteção de dados aplicada (cópia anterior, saves serializados, trava anti-apagar).")
+
+# Versão 1.3.0: juntar as abas Clientes e Fiados numa só, a pedido do
+# Adriano ("Deixar uma só"). A aba única se chama Clientes e mostra, em
+# cada card, nome, saldo, status do fiado e vencimento mais próximo, com
+# a fileira de ações da 1.2.3. Nenhuma mudança no formato salvo; a
+# proteção de dados da 1.2.3 fica intacta.
+_unified_customers_page = r'''
+class CustomersPage extends StatefulWidget {
+  const CustomersPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<CustomersPage> createState() => _CustomersPageState();
+}
+
+class _CustomersPageState extends State<CustomersPage> {
+  final _search = TextEditingController();
+  String _sort = 'nome';
+  String _filter = 'todos';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Widget _filterChip(String value, String label) => ChoiceChip(
+        label: Text(label),
+        selected: _filter == value,
+        onSelected: (_) => setState(() => _filter = value),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final query = _search.text.trim().toLowerCase();
+    final groups = <_CustomerDebtGroup>[];
+    for (final customer in store.customers) {
+      final debts =
+          store.debts.where((d) => d.customerId == customer.id).toList();
+      if (query.isNotEmpty &&
+          !customer.name.toLowerCase().contains(query) &&
+          !customer.phone.contains(query) &&
+          !debts.any((d) => d.description.toLowerCase().contains(query))) {
+        continue;
+      }
+      final group = _CustomerDebtGroup(customer, debts);
+      if (_filter == 'atrasados' && group.status != 'Vencido') continue;
+      if (_filter == 'hoje' && group.status != 'Vence hoje') continue;
+      if (_filter == 'quitados' && group.balance > 0) continue;
+      groups.add(group);
+    }
+    if (_sort == 'saldo') {
+      groups.sort((a, b) => b.balance.compareTo(a.balance));
+    } else if (_sort == 'vencimento') {
+      groups.sort((a, b) {
+        final ad = a.nearestDue;
+        final bd = b.nearestDue;
+        if (ad == null && bd == null) {
+          return a.customer.name
+              .toLowerCase()
+              .compareTo(b.customer.name.toLowerCase());
+        }
+        if (ad == null) return 1;
+        if (bd == null) return -1;
+        return ad.compareTo(bd);
+      });
+    } else {
+      groups.sort((a, b) => a.customer.name
+          .toLowerCase()
+          .compareTo(b.customer.name.toLowerCase()));
+    }
+    return Column(children: [
+      Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: Row(children: [
+            Expanded(
+                child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Buscar cliente',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.white,
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            )),
+            const SizedBox(width: 8),
+            DropdownButton<String>(
+              value: _sort,
+              items: const [
+                DropdownMenuItem(value: 'nome', child: Text('Nome')),
+                DropdownMenuItem(value: 'saldo', child: Text('Maior saldo')),
+                DropdownMenuItem(
+                    value: 'vencimento', child: Text('Vencimento')),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _sort = v);
+              },
+            ),
+          ])),
+      Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Row(children: [
+            Expanded(
+                child: FilledButton.icon(
+              onPressed: () => _addCustomer(context, store),
+              icon: const Icon(Icons.person_add),
+              label: const Text('Cliente'),
+            )),
+            const SizedBox(width: 10),
+            Expanded(
+                child: FilledButton.icon(
+              onPressed: () => _addDebt(context, store),
+              icon: const Icon(Icons.add_card),
+              label: const Text('Novo fiado'),
+            )),
+          ])),
+      Padding(
+          padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              _filterChip('todos', 'Todos'),
+              const SizedBox(width: 8),
+              _filterChip('atrasados', 'Atrasados'),
+              const SizedBox(width: 8),
+              _filterChip('hoje', 'Vence hoje'),
+              const SizedBox(width: 8),
+              _filterChip('quitados', 'Quitados'),
+            ]),
+          )),
+      Expanded(
+          child: groups.isEmpty
+              ? Center(
+                  child: Text(store.customers.isEmpty
+                      ? 'Nenhum cliente cadastrado. Toque em Cliente para começar.'
+                      : 'Nenhum cliente nesse filtro ou busca.'))
+              : ListView(
+                  padding: const EdgeInsets.all(12),
+                  children: groups.map((g) {
+                    final c = g.customer;
+                    final balance = g.balance;
+                    final settled = balance <= 0;
+                    final status = g.status;
+                    final statusLabel =
+                        status == 'Vencido' ? 'Atrasado' : status;
+                    final color = status == 'Vencido'
+                        ? Colors.red
+                        : (status == 'Vence hoje' ||
+                                status == 'Perto de vencer')
+                            ? Colors.orange
+                            : status == 'Quitado'
+                                ? Colors.grey
+                                : Colors.green;
+                    final statusLine = settled
+                        ? (g.debts.isEmpty ? 'Sem fiados' : 'Quitado')
+                        : '$statusLabel'
+                            '${g.nearestDue == null ? '' : ' • Vence ${dates.format(g.nearestDue!)}'}';
+                    return Card(
+                        color: Colors.white,
+                        child: Column(children: [
+                          InkWell(
+                            borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(12)),
+                            onTap: () =>
+                                _openCustomerDetail(context, store, c),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                              child: Row(children: [
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text(c.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w600)),
+                                      const SizedBox(height: 3),
+                                      Row(children: [
+                                        Icon(Icons.circle,
+                                            size: 9, color: color),
+                                        const SizedBox(width: 5),
+                                        Expanded(
+                                            child: Text(statusLine,
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight:
+                                                        FontWeight.w600,
+                                                    color: color))),
+                                      ]),
+                                    ])),
+                                const SizedBox(width: 12),
+                                Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      const Text('Saldo',
+                                          style: TextStyle(
+                                              color: Colors.black54,
+                                              fontSize: 12)),
+                                      Text(money.format(balance),
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.bold,
+                                              color: settled
+                                                  ? Colors.black38
+                                                  : const Color(0xFF138442))),
+                                    ]),
+                              ]),
+                            ),
+                          ),
+                          const Divider(height: 1),
+                          Row(children: [
+                            _cardAction(
+                                Icons.chat,
+                                'Cobrar',
+                                balance > 0
+                                    ? () => _chargeCustomer(context, store, c)
+                                    : null),
+                            _cardAction(
+                                Icons.add_card,
+                                'Fiado',
+                                () => _addDebt(context, store,
+                                    initialCustomerId: c.id)),
+                            _cardAction(
+                                Icons.payments_outlined,
+                                'Pagar',
+                                balance > 0
+                                    ? () => _registerCustomerPayment(
+                                        context, store, c)
+                                    : null),
+                            _cardAction(Icons.edit_outlined, 'Editar',
+                                () => _editCustomer(context, store, c)),
+                            _cardAction(
+                                Icons.delete_outline,
+                                'Excluir',
+                                () => _confirmDeleteCustomer(
+                                    context, store, c, balance),
+                                color: Colors.red),
+                          ]),
+                        ]));
+                  }).toList())),
+    ]);
+  }
+}
+
+'''
+s, _count = re.subn(
+    r'class CustomersPage extends StatefulWidget \{.*?(?=\nFuture<void> _confirmDeleteCustomer\()',
+    lambda _m: _unified_customers_page,
+    s, count=1, flags=re.S)
+if _count != 1:
+    raise SystemExit("CustomersPage não localizada (1.3.0).")
+
+# Remove a aba Fiados: a página dela sai e a aba única assume.
+s, _count = re.subn(
+    r'class DebtsPage extends StatefulWidget \{.*?(?=\nFuture<void> _confirmDeleteDebt\()',
+    '',
+    s, count=1, flags=re.S)
+if _count != 1:
+    raise SystemExit("DebtsPage não localizada (1.3.0).")
+
+_nav_patches_130 = [
+    ("        CustomersPage(store: widget.store),\n        DebtsPage(store: widget.store),\n",
+     "        CustomersPage(store: widget.store),\n"),
+    ("            NavigationDestination(icon: Icon(Icons.people_outline), label: 'Clientes'),\n"
+     "            NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Fiados'),\n",
+     "            NavigationDestination(icon: Icon(Icons.people_outline), label: 'Clientes'),\n"),
+    ("""        floatingActionButton: index == 1
+          ? FloatingActionButton.extended(onPressed: () => _addSale(context, widget.store),
+              icon: const Icon(Icons.add), label: const Text('Venda'))
+          : index == 2
+          ? FloatingActionButton.extended(onPressed: () => _addCustomer(context, widget.store),
+              icon: const Icon(Icons.person_add), label: const Text('Cliente'))
+          : index == 3
+          ? FloatingActionButton.extended(onPressed: () => _addDebt(context, widget.store),
+              icon: const Icon(Icons.add), label: const Text('Novo fiado'))
+          : null,""",
+     """        floatingActionButton: index == 1
+          ? FloatingActionButton.extended(onPressed: () => _addSale(context, widget.store),
+              icon: const Icon(Icons.add), label: const Text('Venda'))
+          : null,"""),
+    ("          onTap: () => onNavigate(4),",
+     "          onTap: () => onNavigate(3),"),
+    ("_actionTile(context, Icons.add_card, 'Lançar novo fiado', 'Registre uma venda e vencimento', () => onNavigate(3)),",
+     "_actionTile(context, Icons.add_card, 'Lançar novo fiado', 'Registre uma venda e vencimento', () => onNavigate(2)),"),
+    ("_actionTile(context, Icons.backup_outlined, 'Backup e configurações', 'Chave Pix, backup e atualização', () => onNavigate(4)),",
+     "_actionTile(context, Icons.backup_outlined, 'Backup e configurações', 'Chave Pix, backup e atualização', () => onNavigate(3)),"),
+]
+for _old, _new in _nav_patches_130:
+    if _old not in s:
+        raise SystemExit(f"Navegação não localizada (1.3.0): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+if "DebtsPage" in s or "label: 'Fiados'" in s or "onNavigate(4)" in s:
+    raise SystemExit("Restou referência à aba Fiados ou índice antigo (1.3.0).")
+
+# Versão 1.3.0 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.2.3'", "'1.3.0'")
+_pubspec_130 = Path("pubspec.yaml")
+_p130 = _pubspec_130.read_text()
+if "version: 1.2.3+14" not in _p130:
+    raise SystemExit("Versão do pubspec não localizada (1.3.0).")
+_pubspec_130.write_text(_p130.replace("version: 1.2.3+14", "version: 1.3.0+15", 1))
+
+main.write_text(s)
+print("Versão 1.3.0: abas Clientes e Fiados juntadas numa só.")
