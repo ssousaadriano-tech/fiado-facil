@@ -3787,3 +3787,264 @@ _pubspec_122.write_text(_p122.replace("version: 1.2.1+12", "version: 1.2.2+13", 
 
 main.write_text(s)
 print("Versão 1.2.2: nome Fiado Livre aprovado e descrição curta aplicada.")
+
+# Versão 1.2.3: corrigir Novo fiado e restaurar botões de ação visíveis.
+# Causa do relato "não consigo colocar novo fiado": o botão Salvar fechava
+# o diálogo mesmo com valor vazio/inválido e o salvamento era descartado
+# em silêncio (value <= 0), sem nenhuma mensagem. Além disso o valor era
+# lido com double.tryParse simples, que falha em "1.000,50".
+# Correção: validar dentro do diálogo (sem fechar nem apagar o digitado),
+# ler o valor com _parseMoneyInput (pt-BR) e confirmar com SnackBar.
+_old_add_debt_dialog = r"""  final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
+    title: const Text('Novo fiado'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      DropdownButtonFormField<String>(
+        value: customer,
+        decoration: const InputDecoration(labelText: 'Cliente'),
+        items: store.customers.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name))).toList(),
+        onChanged: (v) { if (v != null) set(() => customer = v); }),"""
+_new_add_debt_dialog = r"""  String? formError;
+  final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) => AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    title: const Text('Novo fiado'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Cliente', style: TextStyle(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      DropdownButtonFormField<String>(
+        value: customer,
+        isExpanded: true,
+        hint: const Text('Escolha um cliente'),
+        decoration: const InputDecoration(
+          border: OutlineInputBorder(),
+          helperText: 'Toque para escolher quem comprou fiado'),
+        items: store.customers.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis))).toList(),
+        onChanged: (v) { if (v != null) set(() { customer = v; formError = null; }); }),"""
+if _old_add_debt_dialog not in s:
+    raise SystemExit("Diálogo Novo fiado não localizado (1.2.3).")
+s = s.replace(_old_add_debt_dialog, _new_add_debt_dialog, 1)
+
+_old_amount_field = r"""      TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: const InputDecoration(labelText: 'Valor (R\$)')),"""
+_new_amount_field = r"""      TextField(controller: amount, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textInputAction: TextInputAction.done,
+        onChanged: (_) { if (formError != null) set(() => formError = null); },
+        decoration: const InputDecoration(labelText: 'Valor (R\$)', hintText: 'Ex.: 25,00', prefixText: 'R\$ ')),
+      if (formError != null) Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(formError!, style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600))),"""
+if _old_amount_field not in s:
+    raise SystemExit("Campo de valor do Novo fiado não localizado (1.2.3).")
+s = s.replace(_old_amount_field, _new_amount_field, 1)
+
+_old_save_actions = r"""    actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+      FilledButton(onPressed: customer == null ? null : () => Navigator.pop(ctx, true), child: const Text('Salvar fiado'))])));"""
+_new_save_actions = r"""    actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+      FilledButton(onPressed: () {
+        final value = _parseMoneyInput(amount.text) ?? 0;
+        if (customer == null) {
+          set(() => formError = 'Escolha um cliente ou busque nos contatos do celular.');
+          return;
+        }
+        if (value <= 0) {
+          set(() => formError = 'Informe o valor do fiado, por exemplo 25,00.');
+          return;
+        }
+        Navigator.pop(ctx, true);
+      }, child: const Text('Salvar fiado'))])));"""
+if _old_save_actions not in s:
+    raise SystemExit("Botões do Novo fiado não localizados (1.2.3).")
+s = s.replace(_old_save_actions, _new_save_actions, 1)
+
+_old_save_tail = r"""  final value = double.tryParse(amount.text.replaceAll(',', '.')) ?? 0;
+  if (ok == true && customer != null && value > 0) {
+    store.addDebt(customer!, description.text.trim(), value, due, purchaseDate: purchaseDate);
+  }"""
+_new_save_tail = r"""  final value = _parseMoneyInput(amount.text) ?? 0;
+  if (ok == true && customer != null && value > 0) {
+    final desc = description.text.trim().isEmpty ? 'Compra' : description.text.trim();
+    store.addDebt(customer!, desc, value, due, purchaseDate: purchaseDate);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Fiado de ${money.format(value)} para ${store.customerName(customer!)} salvo.')));
+    }
+  }"""
+if _old_save_tail not in s:
+    raise SystemExit("Salvamento do Novo fiado não localizado (1.2.3).")
+s = s.replace(_old_save_tail, _new_save_tail, 1)
+
+# Botão de ação compacto (ícone + rótulo curto) para os cards.
+_action_helper = r'''
+Widget _cardAction(IconData icon, String label, VoidCallback? onPressed, {Color? color}) {
+  final c = color ?? const Color(0xFF138442);
+  return Expanded(child: InkWell(
+    borderRadius: BorderRadius.circular(8),
+    onTap: onPressed,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 22, color: onPressed == null ? Colors.black26 : c),
+        const SizedBox(height: 3),
+        Text(label, maxLines: 1, softWrap: false,
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600,
+                color: onPressed == null ? Colors.black26 : c)),
+      ]),
+    ),
+  ));
+}
+
+'''
+if "Widget _cardAction(" not in s:
+    if "class CustomersPage extends StatefulWidget {" not in s:
+        raise SystemExit("CustomersPage não localizada (1.2.3).")
+    s = s.replace("class CustomersPage extends StatefulWidget {",
+                  _action_helper + "class CustomersPage extends StatefulWidget {", 1)
+
+# Aba Clientes: nome + saldo em cima e fileira de ações embaixo.
+_old_customer_card = r"""          return Card(color: Colors.white, child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _openCustomerDetail(context, store, c),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(children: [
+                Expanded(child: Text(c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+                const SizedBox(width: 12),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  const Text('Saldo',
+                      style: TextStyle(color: Colors.black54, fontSize: 12)),
+                  Text(money.format(balance),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: settled ? Colors.black38 : const Color(0xFF138442))),
+                ]),
+              ]),
+            ),
+          ));"""
+_new_customer_card = r"""          return Card(color: Colors.white, child: Column(children: [
+            InkWell(
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+              onTap: () => _openCustomerDetail(context, store, c),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                child: Row(children: [
+                  Expanded(child: Text(c.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+                  const SizedBox(width: 12),
+                  Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                    const Text('Saldo',
+                        style: TextStyle(color: Colors.black54, fontSize: 12)),
+                    Text(money.format(balance),
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.bold,
+                            color: settled ? Colors.black38 : const Color(0xFF138442))),
+                  ]),
+                ]),
+              ),
+            ),
+            const Divider(height: 1),
+            Row(children: [
+              _cardAction(Icons.chat, 'Cobrar',
+                  balance > 0 ? () => _chargeCustomer(context, store, c) : null),
+              _cardAction(Icons.add_card, 'Fiado',
+                  () => _addDebt(context, store, initialCustomerId: c.id)),
+              _cardAction(Icons.payments_outlined, 'Pagar',
+                  balance > 0 ? () => _registerCustomerPayment(context, store, c) : null),
+              _cardAction(Icons.edit_outlined, 'Editar',
+                  () => _editCustomer(context, store, c)),
+              _cardAction(Icons.delete_outline, 'Excluir',
+                  () => _confirmDeleteCustomer(context, store, c, balance),
+                  color: Colors.red),
+            ]),
+          ]));"""
+if _old_customer_card not in s:
+    raise SystemExit("Card de clientes não localizado (1.2.3).")
+s = s.replace(_old_customer_card, _new_customer_card, 1)
+
+# Aba Fiados: ações visíveis no card agrupado, sem depender só do menu.
+_old_debt_card_tail = r"""                const PopupMenuItem(value: 'statement', child: Text('Extrato do cliente')),
+              ],
+            ),
+          ));"""
+_new_debt_card_tail = r"""                const PopupMenuItem(value: 'statement', child: Text('Extrato do cliente')),
+              ],
+            ),
+          ), const Divider(height: 1), Row(children: [
+            _cardAction(Icons.chat, 'Cobrar',
+                g.balance > 0 ? () => _chargeCustomer(context, store, customer) : null),
+            _cardAction(Icons.add_card, 'Fiado',
+                () => _addDebt(context, store, initialCustomerId: customer.id)),
+            _cardAction(Icons.payments_outlined, 'Pagar',
+                g.balance > 0 ? () => _registerCustomerPayment(context, store, customer) : null),
+            _cardAction(Icons.edit_outlined, 'Editar',
+                () => _editCustomer(context, store, customer)),
+            _cardAction(Icons.delete_outline, 'Excluir',
+                () => _confirmDeleteCustomer(context, store, customer, g.balance),
+                color: Colors.red),
+          ])]));"""
+if _old_debt_card_tail not in s:
+    raise SystemExit("Card agrupado de fiados não localizado (1.2.3).")
+s = s.replace(_old_debt_card_tail, _new_debt_card_tail, 1)
+# O Card de fiados passa a envolver ListTile + ações numa Column.
+_old_debt_card_head = "          return Card(color: Colors.white, child: ListTile("
+_new_debt_card_head = "          return Card(color: Colors.white, child: Column(children: [ListTile("
+if _old_debt_card_head not in s:
+    raise SystemExit("Início do card de fiados não localizado (1.2.3).")
+s = s.replace(_old_debt_card_head, _new_debt_card_head, 1)
+
+# Detalhe do cliente: Editar/Excluir também como botões no corpo da tela.
+_old_detail_buttons = r"""            FilledButton.icon(
+              onPressed: balance > 0
+                  ? () => _registerCustomerPayment(context, store, customer)
+                  : null,
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Registrar pagamento'),
+            ),
+          ]),"""
+_new_detail_buttons = r"""            FilledButton.icon(
+              onPressed: balance > 0
+                  ? () => _registerCustomerPayment(context, store, customer)
+                  : null,
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Registrar pagamento'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () => _editCustomer(context, store, customer),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Editar cliente'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () async {
+                await _confirmDeleteCustomer(context, store, customer, balance);
+                if (!context.mounted) return;
+                if (!store.customers.any((c) => c.id == customer.id)) {
+                  Navigator.of(context).pop();
+                }
+              },
+              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              label: const Text('Excluir cliente', style: TextStyle(color: Colors.red)),
+            ),
+          ]),"""
+if _old_detail_buttons not in s:
+    raise SystemExit("Botões do detalhe do cliente não localizados (1.2.3).")
+s = s.replace(_old_detail_buttons, _new_detail_buttons, 1)
+
+# Versão 1.2.3 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.2.2'", "'1.2.3'")
+_pubspec_123 = Path("pubspec.yaml")
+_p123 = _pubspec_123.read_text()
+if "version: 1.2.2+13" not in _p123:
+    raise SystemExit("Versão do pubspec não localizada (1.2.3).")
+_pubspec_123.write_text(_p123.replace("version: 1.2.2+13", "version: 1.2.3+14", 1))
+
+main.write_text(s)
+print("Versão 1.2.3: Novo fiado corrigido e botões de ação restaurados.")
