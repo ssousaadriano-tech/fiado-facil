@@ -1,9 +1,12 @@
-# Fiado Livre – Caderneta
+# Fiado Livre: Vendas e Preço
+
+**Fiado, vendas do dia e preço certo, sem limite e sem mensalidade.**
 
 Aplicativo de controle de fiado e gestão financeira para comerciantes:
 clientes, compras com data e vencimento, cobrança pelo WhatsApp com Pix,
-extrato/recibo, alertas de vencimento e backup dos dados. Sem limite de
-clientes, sem mensalidade e sem login — os dados ficam no aparelho.
+extrato/recibo, alertas de vencimento, vendas do dia, precificação e
+backup dos dados. Sem limite de clientes, sem mensalidade e sem login —
+os dados ficam no aparelho.
 
 > O app nasceu como "Fiado Fácil" e foi renomeado para **Fiado Livre** na
 > versão 1.1.0 para se diferenciar do homônimo já existente na Play Store.

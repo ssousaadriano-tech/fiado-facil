@@ -3758,3 +3758,32 @@ _pubspec_121.write_text(_p121.replace("version: 1.2.0+11", "version: 1.2.1+12", 
 
 main.write_text(s)
 print("Versão 1.2.1: precificação detalhada em linguagem simples aplicada.")
+
+# Versão 1.2.2: nome aprovado pelo Adriano em 2026-12-25.
+# Nome do app: "Fiado Livre". Título de loja (Play Store):
+# "Fiado Livre: Vendas e Preço" (27/30 caracteres). Descrição curta
+# aprovada (65/80 caracteres), usada no diálogo Sobre:
+# "Fiado, vendas do dia e preço certo, sem limite e sem mensalidade."
+# O título de loja não entra na interface; o título interno continua
+# "Fiado Livre". Package name inalterado.
+_old_about_description = (
+    "'Controle de fiado para comerciantes: clientes, compras, vencimentos, '\n"
+    "        'cobrança pelo WhatsApp com Pix e backup dos dados.'"
+)
+_new_about_description = (
+    "'Fiado, vendas do dia e preço certo, sem limite e sem mensalidade.'"
+)
+if _old_about_description not in s:
+    raise SystemExit("Descrição do diálogo Sobre não localizada (1.2.2).")
+s = s.replace(_old_about_description, _new_about_description, 1)
+
+# Versão 1.2.2 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.2.1'", "'1.2.2'")
+_pubspec_122 = Path("pubspec.yaml")
+_p122 = _pubspec_122.read_text()
+if "version: 1.2.1+12" not in _p122:
+    raise SystemExit("Versão do pubspec não localizada (1.2.2).")
+_pubspec_122.write_text(_p122.replace("version: 1.2.1+12", "version: 1.2.2+13", 1))
+
+main.write_text(s)
+print("Versão 1.2.2: nome Fiado Livre aprovado e descrição curta aplicada.")
