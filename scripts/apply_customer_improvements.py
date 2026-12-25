@@ -4048,3 +4048,205 @@ _pubspec_123.write_text(_p123.replace("version: 1.2.2+13", "version: 1.2.3+14", 
 
 main.write_text(s)
 print("Versão 1.2.3: Novo fiado corrigido e botões de ação restaurados.")
+
+# Proteção de dados (1.2.3): relato de cliente/saldo sumindo sozinho.
+# Investigação: nenhuma versão recente mudou as chaves de
+# shared_preferences ('customers'/'debts' desde o bootstrap) nem filtra
+# clientes por saldo; exclusões exigem confirmação e excluir cliente é
+# bloqueado com fiados vinculados; restore só roda com confirmação.
+# Riscos reais encontrados no desenho atual: save() assíncrono sem
+# serialização (saves concorrentes podem gravar fora de ordem), nenhuma
+# cópia anterior dos dados, load() sem fallback se o JSON corromper e
+# seed de demonstração se as listas carregarem vazias.
+# Proteção aplicada: saves serializados em fila, cópia anterior
+# (customers_prev/debts_prev/sales_prev) gravada antes de sobrescrever,
+# load com fallback para a cópia anterior, trava contra salvar listas
+# vazias por cima de dados existentes sem ação explícita e botão em
+# Gestão para recuperar a cópia anterior.
+_old_load = r"""  Future<void> load() async {
+    prefs = await SharedPreferences.getInstance();
+    final c = prefs!.getString('customers');
+    final d = prefs!.getString('debts');
+    if (c != null) customers.addAll((jsonDecode(c) as List).map((x) => Customer.fromJson(x)));
+    if (d != null) debts.addAll((jsonDecode(d) as List).map((x) => Debt.fromJson(x)));
+    final v = prefs!.getString('sales');
+    if (v != null) {
+      sales.addAll((jsonDecode(v) as List)
+          .map((x) => SaleRecord.fromJson(Map<String, dynamic>.from(x as Map))));
+    }"""
+_new_load = r"""  List<T> _decodeStored<T>(String key, T Function(Map<String, dynamic>) fromJson) {
+    List<T> decode(String? raw) => raw == null
+        ? <T>[]
+        : (jsonDecode(raw) as List)
+            .map((x) => fromJson(Map<String, dynamic>.from(x as Map)))
+            .toList();
+    try {
+      final primary = decode(prefs!.getString(key));
+      if (primary.isNotEmpty) return primary;
+      // Lista principal vazia mas cópia anterior com dados: recupera a
+      // cópia em vez de aceitar a perda silenciosamente. Exclusões
+      // explícitas atualizam a cópia junto, então não ressuscitam.
+      final prev = decode(prefs!.getString('${key}_prev'));
+      return prev.isNotEmpty ? prev : primary;
+    } catch (_) {
+      try {
+        return decode(prefs!.getString('${key}_prev'));
+      } catch (_) {
+        return <T>[];
+      }
+    }
+  }
+
+  Future<void> load() async {
+    prefs = await SharedPreferences.getInstance();
+    customers.addAll(_decodeStored('customers', Customer.fromJson));
+    debts.addAll(_decodeStored('debts', Debt.fromJson));
+    sales.addAll(_decodeStored('sales', SaleRecord.fromJson));"""
+if _old_load not in s:
+    raise SystemExit("load() não localizado para proteção de dados (1.2.3).")
+s = s.replace(_old_load, _new_load, 1)
+
+_old_save = r"""  Future<void> save() async {
+    await prefs?.setString('customers', jsonEncode(customers.map((x) => x.toJson()).toList()));
+    await prefs?.setString('debts', jsonEncode(debts.map((x) => x.toJson()).toList()));
+    await prefs?.setString('sales', jsonEncode(sales.map((x) => x.toJson()).toList()));
+    await prefs?.setString('shopName', shopName);
+    await prefs?.setString('pixKey', pixKey);
+    await prefs?.setBool('remindersEnabled', remindersEnabled);
+    await prefs?.setStringList('remindedKeys', remindedKeys.toList());
+    if (lastBackupAt != null) {
+      await prefs?.setString('lastBackupAt', lastBackupAt!.toIso8601String());
+    }
+    notifyListeners();
+  }"""
+_new_save = r"""  Future<void> _saveChain = Future<void>.value();
+
+  // Saves serializados: um save nunca grava por cima de outro mais novo.
+  // Antes de sobrescrever, guarda a cópia anterior de cada lista.
+  // Sem allowEmpty, nunca apaga clientes/fiados existentes salvando
+  // lista vazia; exclusões e restore passam allowEmpty explicitamente.
+  Future<void> save({bool allowEmpty = false}) {
+    final customersJson = jsonEncode(customers.map((x) => x.toJson()).toList());
+    final debtsJson = jsonEncode(debts.map((x) => x.toJson()).toList());
+    final salesJson = jsonEncode(sales.map((x) => x.toJson()).toList());
+    final shop = shopName;
+    final pix = pixKey;
+    final reminders = remindersEnabled;
+    final reminded = remindedKeys.toList();
+    final backupAt = lastBackupAt;
+    final customersEmpty = customers.isEmpty;
+    final debtsEmpty = debts.isEmpty;
+    final salesEmpty = sales.isEmpty;
+    _saveChain = _saveChain.then((_) async {
+      final p = prefs;
+      if (p == null) return;
+      Future<void> writeList(String key, String json, bool isEmpty) async {
+        final current = p.getString(key);
+        if (!allowEmpty && isEmpty && current != null && current != '[]') {
+          return; // trava: não apagar dados existentes com lista vazia
+        }
+        if (current != null && current != json) {
+          await p.setString('${key}_prev', current);
+        }
+        await p.setString(key, json);
+        if (allowEmpty) await p.setString('${key}_prev', json);
+      }
+      await writeList('customers', customersJson, customersEmpty);
+      await writeList('debts', debtsJson, debtsEmpty);
+      await writeList('sales', salesJson, salesEmpty);
+      await p.setString('shopName', shop);
+      await p.setString('pixKey', pix);
+      await p.setBool('remindersEnabled', reminders);
+      await p.setStringList('remindedKeys', reminded);
+      if (backupAt != null) {
+        await p.setString('lastBackupAt', backupAt.toIso8601String());
+      }
+    });
+    notifyListeners();
+    return _saveChain;
+  }
+
+  // Recupera a cópia anterior automática (antes do último salvamento).
+  bool restorePreviousSnapshot() {
+    final prevCustomers = _decodeStored('customers_prev', Customer.fromJson);
+    final prevDebts = _decodeStored('debts_prev', Debt.fromJson);
+    final prevSales = _decodeStored('sales_prev', SaleRecord.fromJson);
+    if (prevCustomers.isEmpty && prevDebts.isEmpty && prevSales.isEmpty) {
+      return false;
+    }
+    customers
+      ..clear()
+      ..addAll(prevCustomers);
+    debts
+      ..clear()
+      ..addAll(prevDebts);
+    sales
+      ..clear()
+      ..addAll(prevSales);
+    save(allowEmpty: true);
+    return true;
+  }"""
+if _old_save not in s:
+    raise SystemExit("save() não localizado para proteção de dados (1.2.3).")
+s = s.replace(_old_save, _new_save, 1)
+
+# Exclusões explícitas e restore podem esvaziar as listas.
+s = s.replace(
+    "    customers.removeWhere((c) => c.id == customerId);\n    save();\n    return true;",
+    "    customers.removeWhere((c) => c.id == customerId);\n    save(allowEmpty: true);\n    return true;", 1)
+s = s.replace(
+    "  void deleteDebt(String debtId) {\n    debts.removeWhere((d) => d.id == debtId);\n    save();\n  }",
+    "  void deleteDebt(String debtId) {\n    debts.removeWhere((d) => d.id == debtId);\n    save(allowEmpty: true);\n  }", 1)
+s = s.replace(
+    "  store.pixKey = (decoded['pixKey'] ?? '').toString();\n  store.save();",
+    "  store.pixKey = (decoded['pixKey'] ?? '').toString();\n  store.save(allowEmpty: true);", 1)
+
+# Botão de recuperação da cópia anterior em Gestão > Backup.
+_old_backup_buttons_end = r"""          icon: const Icon(Icons.download),
+          label: const Text('Restaurar backup'),
+        )),
+      ]),"""
+_new_backup_buttons_end = r"""          icon: const Icon(Icons.download),
+          label: const Text('Restaurar backup'),
+        )),
+      ]),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () async {
+          final ok = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: const Text('Recuperar dados anteriores?'),
+              content: const Text(
+                  'O app guarda automaticamente uma cópia dos dados de antes '
+                  'do último salvamento. Recuperar substitui os dados atuais '
+                  'por essa cópia. Use se algum cliente ou fiado sumiu.'),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(dialogContext, false),
+                    child: const Text('Cancelar')),
+                FilledButton(
+                    onPressed: () => Navigator.pop(dialogContext, true),
+                    child: const Text('Recuperar')),
+              ],
+            ),
+          );
+          if (ok != true || !context.mounted) return;
+          final restored = store.restorePreviousSnapshot();
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text(restored
+                    ? 'Dados anteriores recuperados. Confira clientes e fiados.'
+                    : 'Não há cópia anterior para recuperar.')));
+          }
+          if (mounted) setState(() {});
+        },
+        icon: const Icon(Icons.history),
+        label: const Text('Recuperar dados anteriores'),
+      ),"""
+if _old_backup_buttons_end not in s:
+    raise SystemExit("Botões de backup não localizados (1.2.3).")
+s = s.replace(_old_backup_buttons_end, _new_backup_buttons_end, 1)
+
+main.write_text(s)
+print("Proteção de dados aplicada (cópia anterior, saves serializados, trava anti-apagar).")
