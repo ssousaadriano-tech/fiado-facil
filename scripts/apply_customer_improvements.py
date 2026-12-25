@@ -565,7 +565,7 @@ main.write_text(s)
 _old_import = "import 'package:url_launcher/url_launcher.dart';"
 if _old_import not in s:
     raise SystemExit("Import do url_launcher não localizado.")
-s = s.replace(_old_import, _old_import + "\nimport 'package:flutter/services.dart';\nimport 'package:share_plus/share_plus.dart';\nimport 'package:file_picker/file_picker.dart';", 1)
+s = s.replace(_old_import, _old_import + "\nimport 'package:share_plus/share_plus.dart';\nimport 'package:file_picker/file_picker.dart';", 1)
 pubspec = Path("pubspec.yaml")
 p = pubspec.read_text()
 if "share_plus:" not in p:
