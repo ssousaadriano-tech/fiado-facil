@@ -3532,3 +3532,229 @@ _pubspec_120.write_text(_p120.replace("version: 1.1.3+10", "version: 1.2.0+11", 
 
 main.write_text(s)
 print("Versão 1.2.0: aba Vendas com relatório por dia, semana e mês aplicada.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.2.1: precificação detalhada em linguagem simples.
+# Pedido do Adriano, com foto da aba Gestão: "Detalhar melhor essa
+# precificacao para pessoa entender melhor". A fórmula já estava certa
+# (preço = (custo + despesas) / (1 - margem - tributos); no exemplo da
+# foto, 55 / 0,62 = R$ 88,71) e foi mantida. O que muda é a explicação:
+# detalhamento linha a linha em R$ fechando com o preço, frase-resumo,
+# preço mínimo sem prejuízo, lucro em 10/100 unidades, ajuda sobre o que
+# é margem, avisos para entradas impossíveis e formatação pt-BR.
+# ---------------------------------------------------------------------------
+
+# Leitura dos campos aceitando formato pt-BR (1.000,50) e sem esconder
+# campo vazio/inválido atrás de zero.
+_old_pricing_getters = r"""  double get n => double.tryParse(cost.text.replaceAll(',', '.')) ?? 0;
+  double get e => double.tryParse(expenses.text.replaceAll(',', '.')) ?? 0;
+  double get m => (double.tryParse(margin.text.replaceAll(',', '.')) ?? 0) / 100;
+  double get t => (double.tryParse(tax.text.replaceAll(',', '.')) ?? 0) / 100;
+  double get price => (1 - m - t) <= 0 ? 0 : (n + e) / (1 - m - t);"""
+_new_pricing_getters = r"""  double? _fieldValue(TextEditingController controller) {
+    var text = controller.text
+        .trim()
+        .replaceAll('R\$', '')
+        .replaceAll('%', '')
+        .trim();
+    if (text.contains(',')) {
+      text = text.replaceAll('.', '').replaceAll(',', '.');
+    }
+    return double.tryParse(text);
+  }
+
+  double get n => _fieldValue(cost) ?? 0;
+  double get e => _fieldValue(expenses) ?? 0;
+  double get m => (_fieldValue(margin) ?? 0) / 100;
+  double get t => (_fieldValue(tax) ?? 0) / 100;
+  double get price => (1 - m - t) <= 0 ? 0 : (n + e) / (1 - m - t);
+
+  // Percentual em pt-BR, sem casa decimal desnecessária: 30%, 7,5%.
+  String _pct(double fraction) {
+    final rounded = (fraction * 1000).round() / 10;
+    final text = rounded == rounded.roundToDouble()
+        ? rounded.toStringAsFixed(0)
+        : rounded.toStringAsFixed(1).replaceAll('.', ',');
+    return '$text%';
+  }
+
+  Widget _priceRow(String label, int cents,
+          {bool bold = false, Color? color}) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Expanded(
+            child: Text(label,
+                style: TextStyle(
+                    fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                    color: color)),
+          ),
+          const SizedBox(width: 12),
+          Text(money.format(cents / 100),
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                  fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+                  color: color)),
+        ]),
+      );
+
+  Widget _pricingWarning(String message) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E0),
+            borderRadius: BorderRadius.circular(18)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.info_outline, color: Color(0xFF9C5700)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(message)),
+        ]),
+      );
+
+  Widget _pricingSection() {
+    final costValue = _fieldValue(cost);
+    final expensesValue = _fieldValue(expenses);
+    final marginValue = _fieldValue(margin);
+    final taxValue = _fieldValue(tax);
+    String? problem;
+    if (costValue == null ||
+        expensesValue == null ||
+        marginValue == null ||
+        taxValue == null) {
+      problem =
+          'Preencha os quatro campos com números para ver o preço sugerido.';
+    } else if (costValue < 0 ||
+        expensesValue < 0 ||
+        marginValue < 0 ||
+        taxValue < 0) {
+      problem =
+          'Os valores não podem ser negativos. Confira os campos e tente de novo.';
+    } else if (n + e <= 0) {
+      problem =
+          'Informe o custo do produto ou as despesas por unidade para calcular o preço.';
+    } else if (m + t >= 1) {
+      problem =
+          'Margem + tributos somam ${_pct(m + t)} do preço de venda. '
+          'Juntos, eles precisam ficar abaixo de 100%, senão não sobra '
+          'nada para pagar o custo do produto.';
+    }
+    // Parcelas em centavos para a soma fechar exatamente com o preço.
+    final priceCents = (price * 100).round();
+    final costCents = (n * 100).round();
+    final expensesCents = (e * 100).round();
+    final taxCents = (price * t * 100).round();
+    final profitCents = priceCents - costCents - expensesCents - taxCents;
+    final profitFraction = priceCents > 0 ? profitCents / priceCents : 0.0;
+    // Preço mínimo: cobre custo + despesas + tributos, com lucro zero.
+    final minPrice = t >= 1 ? 0.0 : ((n + e) / (1 - t) * 100).round() / 100;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionTitle('Precificação inteligente'),
+      const Text(
+          'Descubra por quanto vender para sobrar o lucro que você quer. '
+          'Simulação gerencial: confirme alíquotas e tratamento fiscal '
+          'com seu contador.'),
+      const SizedBox(height: 14),
+      _numberField('Custo do produto (R\$)', cost, () => setState(() {})),
+      _numberField(
+          'Despesas por unidade (R\$)', expenses, () => setState(() {})),
+      _numberField('Margem desejada (%)', margin, () => setState(() {})),
+      const Padding(
+        padding: EdgeInsets.only(bottom: 10),
+        child: Text(
+            'Margem é a parte do preço de venda que sobra de lucro para '
+            'você. Margem de 30% quer dizer que, de cada R\$ 100 '
+            'vendidos, R\$ 30 são lucro. Não é o mesmo que só aumentar '
+            'o custo em 30%.',
+            style: TextStyle(fontSize: 13, color: Colors.black54)),
+      ),
+      _numberField(
+          'Tributos estimados sobre venda (%)', tax, () => setState(() {})),
+      const SizedBox(height: 12),
+      if (problem != null)
+        _pricingWarning(problem)
+      else
+        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+              color: const Color(0xFFE5F5E9),
+              borderRadius: BorderRadius.circular(18)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('PREÇO DE VENDA SUGERIDO',
+                style: TextStyle(
+                    color: Color(0xFF176B37), fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text(money.format(priceCents / 100),
+                style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF176B37))),
+            const SizedBox(height: 8),
+            const Text('De onde sai esse preço:',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            _priceRow('Custo do produto', costCents),
+            _priceRow('Despesas por unidade', expensesCents),
+            _priceRow(
+                'Tributos estimados (${_pct(t)} do preço)', taxCents),
+            _priceRow(
+                'Lucro que sobra para você (${_pct(profitFraction)} do preço)',
+                profitCents,
+                color: const Color(0xFF176B37)),
+            const Divider(),
+            _priceRow('Total = preço sugerido', priceCents, bold: true),
+            const SizedBox(height: 10),
+            Text(
+                'Vendindo a ${money.format(priceCents / 100)}, você paga '
+                '${money.format((costCents + expensesCents) / 100)} de '
+                'custo + despesas, separa ${money.format(taxCents / 100)} '
+                'de tributos e sobram ${money.format(profitCents / 100)} '
+                'de lucro por unidade.'),
+            const SizedBox(height: 10),
+            Text(
+                'Preço mínimo para não ter prejuízo: '
+                '${money.format(minPrice)} (cobre custo, despesas e '
+                'tributos, com lucro zero). Abaixo disso, você perde '
+                'dinheiro em cada venda.'),
+            const SizedBox(height: 6),
+            Text(
+                'Vendendo 10 unidades nesse preço, o lucro é '
+                '${money.format(profitCents * 10 / 100)}; em 100 '
+                'unidades, ${money.format(profitCents * 100 / 100)}.'),
+          ]),
+        ),
+    ]);
+  }"""
+if _old_pricing_getters not in s:
+    raise SystemExit("Getters da precificação não localizados (1.2.1).")
+s = s.replace(_old_pricing_getters, _new_pricing_getters, 1)
+
+_old_pricing_block = r"""      _sectionTitle('Precificação inteligente'),
+      const Text('Simulação gerencial. Confirme alíquotas e tratamento fiscal com seu contador.'),
+      const SizedBox(height: 14),
+      _numberField('Custo do produto (R\$)', cost, () => setState(() {})),
+      _numberField('Despesas por unidade (R\$)', expenses, () => setState(() {})),
+      _numberField('Margem desejada (%)', margin, () => setState(() {})),
+      _numberField('Tributos estimados sobre venda (%)', tax, () => setState(() {})),
+      const SizedBox(height: 12),
+      Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: const Color(0xFFE5F5E9),
+        borderRadius: BorderRadius.circular(18)), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('PREÇO DE VENDA SUGERIDO', style: TextStyle(color: Color(0xFF176B37), fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Text(money.format(price), style: const TextStyle(fontSize: 30, fontWeight: FontWeight.bold, color: Color(0xFF176B37))),
+        Text('Custo + despesas: ${money.format(n+e)} • Margem alvo: ${(m*100).toStringAsFixed(1)}%'),
+      ])),"""
+if _old_pricing_block not in s:
+    raise SystemExit("Bloco da precificação não localizado (1.2.1).")
+s = s.replace(_old_pricing_block, "      _pricingSection(),", 1)
+
+# Versão 1.2.1 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.2.0'", "'1.2.1'")
+_pubspec_121 = Path("pubspec.yaml")
+_p121 = _pubspec_121.read_text()
+if "version: 1.2.0+11" not in _p121:
+    raise SystemExit("Versão do pubspec não localizada (1.2.1).")
+_pubspec_121.write_text(_p121.replace("version: 1.2.0+11", "version: 1.2.1+12", 1))
+
+main.write_text(s)
+print("Versão 1.2.1: precificação detalhada em linguagem simples aplicada.")
