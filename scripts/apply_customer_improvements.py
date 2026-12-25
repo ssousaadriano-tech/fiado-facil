@@ -393,7 +393,7 @@ class _FiadoUpdateCheckerState extends State<FiadoUpdateChecker> {
   void initState() { super.initState(); _checkForUpdate(); }
   Future<void> _checkForUpdate() async {
     try {
-      final response = await http.get(Uri.parse('https://raw.githubusercontent.com/ssousaadriano-tech/fiado-facil/main/update.json')).timeout(const Duration(seconds: 12));
+      final response = await http.get(Uri.parse('https://raw.githubusercontent.com/ssousaadriano-tech/fiado-facil/main/update.json?t=${DateTime.now().millisecondsSinceEpoch}')).timeout(const Duration(seconds: 12));
       if (response.statusCode != 200) return;
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final info = await PackageInfo.fromPlatform();
@@ -408,7 +408,10 @@ class _FiadoUpdateCheckerState extends State<FiadoUpdateChecker> {
         }
         return 0;
       }
-      if (mounted && latest.isNotEmpty && url.startsWith('https://') && compare(latest, info.version) > 0) {
+      final latestBuild = int.tryParse((data['build'] ?? '').toString()) ?? 0;
+      final currentBuild = int.tryParse(info.buildNumber) ?? 0;
+      final versionCompare = compare(latest, info.version);
+      if (mounted && latest.isNotEmpty && url.startsWith('https://') && (versionCompare > 0 || (versionCompare == 0 && latestBuild > currentBuild))) {
         setState(() { _latestVersion = latest; _downloadUrl = url; });
       }
     } catch (_) {}
@@ -445,6 +448,8 @@ pubspec=Path("pubspec.yaml")
 p=pubspec.read_text()
 if "  http:" not in p:
     p=p.replace("dependencies:\n","dependencies:\n  http: ^1.2.2\n  package_info_plus: ^8.0.2\n  url_launcher: ^6.3.1\n",1)
-p=re.sub(r"(?m)^version:.*$","version: 1.0.2+3",p,count=1)
+p=re.sub(r"(?m)^version:.*$","version: 1.0.3+4",p,count=1)
 pubspec.write_text(p)
+# Keep the About dialog version in sync with pubspec/update.json.
+s=s.replace("applicationVersion: '0.1.0'","applicationVersion: '1.0.3'")
 main.write_text(s)
