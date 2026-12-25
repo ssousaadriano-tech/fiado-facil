@@ -2704,3 +2704,161 @@ _pubspec_112.write_text(_p112.replace("version: 1.1.1+8", "version: 1.1.2+9", 1)
 
 main.write_text(s)
 print("Versão 1.1.2: pagamento com valor, data e saldo restante aplicado.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.1.3: tela de Clientes limpa, só nome e saldo em aberto.
+# Pedido do Adriano, com foto da aba Clientes: "Melhorar essa tela. Deixar
+# apenas nome da pessoa e o saldo em aberto". O card mostrava telefone e
+# saldo quebrados em várias linhas por causa dos 4 ícones de ação. Agora o
+# card tem só o nome (trunca com reticências se for longo) e o saldo inteiro
+# numa linha; tocar abre o detalhe, onde ficam todas as ações (cobrar no
+# WhatsApp, adicionar fiado, registrar pagamento, extrato, editar). A
+# exclusão do cliente, que só existia no card, vai para a barra do detalhe,
+# com a mesma confirmação de antes. Busca e ordenação continuam iguais.
+# Nenhum formato de dado muda.
+# ---------------------------------------------------------------------------
+
+_customers_page_clean = r'''
+class CustomersPage extends StatefulWidget {
+  const CustomersPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<CustomersPage> createState() => _CustomersPageState();
+}
+
+class _CustomersPageState extends State<CustomersPage> {
+  final _search = TextEditingController();
+  String _sort = 'nome';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final query = _search.text.trim().toLowerCase();
+    final customers = store.customers
+        .where((c) => query.isEmpty ||
+            c.name.toLowerCase().contains(query) || c.phone.contains(query))
+        .toList();
+    if (_sort == 'saldo') {
+      customers.sort((a, b) =>
+          _customerBalance(store, b.id).compareTo(_customerBalance(store, a.id)));
+    } else {
+      customers.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    }
+    return Column(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 4), child: Row(children: [
+        Expanded(child: TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: InputDecoration(
+            hintText: 'Buscar cliente',
+            prefixIcon: const Icon(Icons.search),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+        )),
+        const SizedBox(width: 8),
+        DropdownButton<String>(
+          value: _sort,
+          items: const [
+            DropdownMenuItem(value: 'nome', child: Text('Nome')),
+            DropdownMenuItem(value: 'saldo', child: Text('Maior saldo')),
+          ],
+          onChanged: (v) { if (v != null) setState(() => _sort = v); },
+        ),
+      ])),
+      Expanded(child: customers.isEmpty
+        ? Center(child: Text(store.customers.isEmpty
+            ? 'Nenhum cliente cadastrado. Toque em Cliente para começar.'
+            : 'Nenhum cliente encontrado para essa busca.'))
+        : ListView(padding: const EdgeInsets.all(12), children: customers.map((c) {
+          final balance = _customerBalance(store, c.id);
+          final settled = balance <= 0;
+          return Card(color: Colors.white, child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => _openCustomerDetail(context, store, c),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              child: Row(children: [
+                Expanded(child: Text(c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600))),
+                const SizedBox(width: 12),
+                Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  const Text('Saldo',
+                      style: TextStyle(color: Colors.black54, fontSize: 12)),
+                  Text(money.format(balance),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.bold,
+                          color: settled ? Colors.black38 : const Color(0xFF138442))),
+                ]),
+              ]),
+            ),
+          ));
+        }).toList())),
+    ]);
+  }
+}
+
+'''
+s, _customers_clean_count = re.subn(
+    r'class CustomersPage extends StatefulWidget \{.*?(?=\nFuture<void> _confirmDeleteCustomer\()',
+    lambda match: _customers_page_clean,
+    s,
+    count=1,
+    flags=re.S,
+)
+if _customers_clean_count != 1:
+    raise SystemExit("Não foi possível simplificar a tela de clientes (1.1.3).")
+
+# Excluir cliente passa para a barra do detalhe (ao lado de Editar), com a
+# mesma confirmação; se excluir de verdade, volta para a lista.
+_old_detail_actions_bar = """        appBar: AppBar(title: Text(customer.name), actions: [
+          IconButton(
+            tooltip: 'Editar cliente',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editCustomer(context, store, customer),
+          ),
+        ]),"""
+_new_detail_actions_bar = """        appBar: AppBar(title: Text(customer.name), actions: [
+          IconButton(
+            tooltip: 'Editar cliente',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => _editCustomer(context, store, customer),
+          ),
+          IconButton(
+            tooltip: 'Excluir cliente',
+            icon: const Icon(Icons.delete_outline, color: Colors.red),
+            onPressed: () async {
+              await _confirmDeleteCustomer(context, store, customer, balance);
+              if (!context.mounted) return;
+              if (!store.customers.any((c) => c.id == customer.id)) {
+                Navigator.of(context).pop();
+              }
+            },
+          ),
+        ]),"""
+if _old_detail_actions_bar not in s:
+    raise SystemExit("Barra do detalhe do cliente não localizada (1.1.3).")
+s = s.replace(_old_detail_actions_bar, _new_detail_actions_bar, 1)
+
+# Versão 1.1.3 sincronizada (pubspec + rótulo exibido no app/Sobre).
+s = s.replace("'1.1.2'", "'1.1.3'")
+_pubspec_113 = Path("pubspec.yaml")
+_p113 = _pubspec_113.read_text()
+if "version: 1.1.2+9" not in _p113:
+    raise SystemExit("Versão do pubspec não localizada (1.1.3).")
+_pubspec_113.write_text(_p113.replace("version: 1.1.2+9", "version: 1.1.3+10", 1))
+
+main.write_text(s)
+print("Versão 1.1.3: tela de clientes só com nome e saldo aplicada.")
