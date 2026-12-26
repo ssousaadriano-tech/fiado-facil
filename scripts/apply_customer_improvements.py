@@ -4567,3 +4567,324 @@ _pubspec_130.write_text(_p130.replace("version: 1.2.3+14", "version: 1.3.0+15", 
 
 main.write_text(s)
 print("Versão 1.3.0: abas Clientes e Fiados juntadas numa só.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.3.1: chave Pix editável e visível na tela.
+# Pedido do Adriano: a mensagem de cobrança saiu sem a chave ("Segue pix
+# para pagamento" e nada depois) e ele perguntou se dá para deixar a opção
+# na tela, editável, porque cada pessoa que baixar o app coloca a própria
+# chave. A chave já existia desde a 1.1.0 (campo "Chave Pix para receber"
+# em Gestão, salva em shared_preferences na chave 'pixKey', incluída no
+# backup e na cobrança/extrato quando preenchida), mas ficava discreta no
+# meio das configurações e a cobrança não pedia a chave quando estava
+# vazia. Agora: card "Minha chave Pix" no topo da Gestão, cobrança pede a
+# chave na hora se estiver vazia (salva para as próximas, sem bloquear o
+# envio sem Pix), formato "Segue Pix para pagamento: <chave>" na cobrança
+# e no extrato, chave no recibo quando resta saldo, e restaurar backup
+# antigo sem o campo não apaga a chave já cadastrada.
+# ---------------------------------------------------------------------------
+
+# Ajudante de aviso (não bloqueia): chave que parece incompleta.
+_pix_helper_131 = r'''
+/// Aviso suave, sem bloquear: true se a chave não parece CPF/CNPJ,
+/// telefone, e-mail nem chave aleatória completa.
+bool _pixKeyLooksIncomplete(String raw) {
+  final key = raw.trim();
+  if (key.isEmpty) return false;
+  if (key.contains('@')) return !key.contains('.');
+  final digits = key.replaceAll(RegExp(r'[^0-9]'), '');
+  final compact = key.replaceAll(RegExp(r'[\s.\-/()+]'), '');
+  if (digits.length == compact.length) {
+    return !(digits.length == 11 ||
+        digits.length == 12 ||
+        digits.length == 13 ||
+        digits.length == 14);
+  }
+  return key.length < 32;
+}
+
+'''
+if "String _chargeMessage(AppStore store, Customer customer, {Debt? debt}) {" not in s:
+    raise SystemExit("Mensagem de cobrança não localizada (1.3.1).")
+s = s.replace(
+    "String _chargeMessage(AppStore store, Customer customer, {Debt? debt}) {",
+    _pix_helper_131 + "String _chargeMessage(AppStore store, Customer customer, {Debt? debt}) {",
+    1,
+)
+
+# Cobrança e extrato no formato pedido: "Segue Pix para pagamento: <chave>".
+_pix_message_patches_131 = [
+    (
+        """  if (store.pixKey.trim().isNotEmpty) {
+    buffer
+      ..writeln('Se puder pagar pelo Pix, a chave é:')
+      ..writeln(store.pixKey.trim());
+  }""",
+        """  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Segue Pix para pagamento: ${store.pixKey.trim()}');
+  }""",
+    ),
+    (
+        "    buffer.writeln('Chave Pix para pagamento: ${store.pixKey.trim()}');",
+        "    buffer.writeln('Segue Pix para pagamento: ${store.pixKey.trim()}');",
+    ),
+]
+for _old, _new in _pix_message_patches_131:
+    if _old not in s:
+        raise SystemExit(f"Texto Pix da mensagem não localizado (1.3.1): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Recibos: chave Pix quando ainda resta saldo para pagar.
+_receipt_patches_131 = [
+    (
+        """    ..writeln('Saldo total em aberto: ${money.format(_customerBalance(store, customer.id))}.')
+    ..writeln('Obrigado!');""",
+        """    ..writeln('Saldo total em aberto: ${money.format(_customerBalance(store, customer.id))}.');
+  if (_customerBalance(store, customer.id) > 0 && store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Segue Pix para pagamento do saldo restante: ${store.pixKey.trim()}');
+  }
+  buffer.writeln('Obrigado!');""",
+    ),
+    (
+        """    ..writeln(total > 0
+        ? 'Saldo total em aberto: ${money.format(total)}.'
+        : 'Conta quitada. Saldo em aberto: ${money.format(0)}.')
+    ..writeln('Obrigado!');""",
+        """    ..writeln(total > 0
+        ? 'Saldo total em aberto: ${money.format(total)}.'
+        : 'Conta quitada. Saldo em aberto: ${money.format(0)}.');
+  if (total > 0 && store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Segue Pix para pagamento do saldo restante: ${store.pixKey.trim()}');
+  }
+  buffer.writeln('Obrigado!');""",
+    ),
+]
+for _old, _new in _receipt_patches_131:
+    if _old not in s:
+        raise SystemExit(f"Recibo não localizado (1.3.1): {_old[:60]}")
+    s = s.replace(_old, _new, 1)
+
+# Cobrar sem chave cadastrada: pede a chave ali mesmo, editável, salva
+# para as próximas e não bloqueia quem preferir enviar sem Pix.
+_ask_pix_131 = r'''
+/// Pede a chave Pix na hora da cobrança quando ainda não há nenhuma
+/// salva. Retorna a chave digitada, '' para enviar sem Pix ou null se
+/// a pessoa cancelar a cobrança.
+Future<String?> _askPixKey(BuildContext context, AppStore store) async {
+  final controller = TextEditingController(text: store.pixKey);
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Sua chave Pix'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Você ainda não cadastrou sua chave Pix. Coloque '
+                  'aqui que ela entra na mensagem de cobrança e fica salva '
+                  'para as próximas.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: controller,
+                autofocus: true,
+                onChanged: (_) => set(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Minha chave Pix',
+                  hintText: 'CPF, CNPJ, telefone, e-mail ou chave aleatória',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              if (_pixKeyLooksIncomplete(controller.text))
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                      'Confira a chave: ela parece incompleta. '
+                      'Você pode salvar mesmo assim.',
+                      style: TextStyle(color: Colors.deepOrange)),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, ''),
+              child: const Text('Enviar sem Pix')),
+          FilledButton(
+              onPressed: controller.text.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(ctx, controller.text.trim()),
+              child: const Text('Salvar e cobrar')),
+        ],
+      ),
+    ),
+  );
+}
+
+'''
+_old_charge_head_131 = """Future<void> _chargeCustomer(BuildContext context, AppStore store, Customer customer, {Debt? debt}) async {
+  final message = _chargeMessage(store, customer, debt: debt);"""
+_new_charge_head_131 = _ask_pix_131 + """Future<void> _chargeCustomer(BuildContext context, AppStore store, Customer customer, {Debt? debt}) async {
+  if (store.pixKey.trim().isEmpty) {
+    final key = await _askPixKey(context, store);
+    if (key == null || !context.mounted) return;
+    if (key.isNotEmpty) {
+      store.pixKey = key;
+      await store.save();
+      if (!context.mounted) return;
+    }
+  }
+  final message = _chargeMessage(store, customer, debt: debt);"""
+if _old_charge_head_131 not in s:
+    raise SystemExit("Função de cobrança não localizada (1.3.1).")
+s = s.replace(_old_charge_head_131, _new_charge_head_131, 1)
+
+# Gestão: card "Minha chave Pix" no topo, editável e com confirmação.
+_old_settings_131 = """      const Text('Configurações da loja', style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+      const Text('Usadas nas cobranças pelo WhatsApp, extratos e recibos.'),
+      const SizedBox(height: 14),
+      TextField(
+        controller: shopName,
+        decoration: InputDecoration(
+          labelText: 'Nome da loja / comerciante',
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      TextField(
+        controller: pixKey,
+        decoration: InputDecoration(
+          labelText: 'Chave Pix para receber',
+          hintText: 'CPF, telefone, e-mail ou chave aleatória',
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      FilledButton.icon(
+        onPressed: () async {
+          store.shopName = shopName.text.trim();
+          store.pixKey = pixKey.text.trim();
+          await store.save();
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Configurações salvas.')));
+          }
+        },
+        icon: const Icon(Icons.save),
+        label: const Text('Salvar configurações'),
+      ),"""
+_new_settings_131 = """      Card(
+        color: const Color(0xFFE5F5E9),
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Row(children: [
+              Icon(Icons.pix, color: Color(0xFF176B37)),
+              SizedBox(width: 8),
+              Text('Minha chave Pix',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            ]),
+            const SizedBox(height: 6),
+            const Text('Cadastre a sua chave Pix. Ela entra sozinha na '
+                'mensagem de cobrança do WhatsApp e no extrato, para o '
+                'cliente pagar você.'),
+            const SizedBox(height: 12),
+            TextField(
+              controller: pixKey,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Minha chave Pix',
+                hintText: 'CPF, CNPJ, telefone, e-mail ou chave aleatória',
+                filled: true, fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            if (_pixKeyLooksIncomplete(pixKey.text))
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Confira a chave: ela parece incompleta. '
+                    'Você pode salvar mesmo assim.',
+                    style: TextStyle(color: Colors.deepOrange)),
+              ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: () async {
+                store.pixKey = pixKey.text.trim();
+                store.shopName = shopName.text.trim();
+                await store.save();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(store.pixKey.isEmpty
+                          ? 'Chave Pix apagada. A cobrança vai pedir a chave de novo.'
+                          : 'Chave Pix salva. Ela já entra nas próximas cobranças.')));
+                }
+              },
+              icon: const Icon(Icons.save),
+              label: const Text('Salvar chave Pix'),
+            ),
+          ]),
+        ),
+      ),
+      _sectionTitle('Configurações da loja'),
+      const Text('Nome usado nas cobranças pelo WhatsApp, extratos e recibos.'),
+      const SizedBox(height: 14),
+      TextField(
+        controller: shopName,
+        decoration: InputDecoration(
+          labelText: 'Nome da loja / comerciante',
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      FilledButton.icon(
+        onPressed: () async {
+          store.shopName = shopName.text.trim();
+          store.pixKey = pixKey.text.trim();
+          await store.save();
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Configurações salvas.')));
+          }
+        },
+        icon: const Icon(Icons.save),
+        label: const Text('Salvar configurações'),
+      ),"""
+if _old_settings_131 not in s:
+    raise SystemExit("Configurações da Gestão não localizadas (1.3.1).")
+s = s.replace(_old_settings_131, _new_settings_131, 1)
+
+# Backup antigo sem chave Pix (ou sem nome da loja) restaura normalmente
+# e não apaga o que já está cadastrado no aparelho.
+_old_restore_131 = """  store.shopName = (decoded['shopName'] ?? '').toString();
+  store.pixKey = (decoded['pixKey'] ?? '').toString();"""
+_new_restore_131 = """  if (decoded.containsKey('shopName')) {
+    store.shopName = (decoded['shopName'] ?? '').toString();
+  }
+  if (decoded.containsKey('pixKey')) {
+    store.pixKey = (decoded['pixKey'] ?? '').toString();
+  }"""
+if _old_restore_131 not in s:
+    raise SystemExit("Restauração de backup não localizada (1.3.1).")
+s = s.replace(_old_restore_131, _new_restore_131, 1)
+
+# Versão 1.3.1 sincronizada (pubspec + rótulo exibido no app/Sobre).
+if "'1.3.0'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.3.1).")
+s = s.replace("'1.3.0'", "'1.3.1'")
+_pubspec_131 = Path("pubspec.yaml")
+_p131 = _pubspec_131.read_text()
+if "version: 1.3.0+15" not in _p131:
+    raise SystemExit("Versão do pubspec não localizada (1.3.1).")
+_pubspec_131.write_text(_p131.replace("version: 1.3.0+15", "version: 1.3.1+16", 1))
+
+main.write_text(s)
+print("Versão 1.3.1: chave Pix editável na tela aplicada.")
