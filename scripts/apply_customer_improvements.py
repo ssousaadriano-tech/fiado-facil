@@ -6010,5 +6010,51 @@ if "version: 1.4.0+17" not in _p141:
     raise SystemExit("Versão do pubspec não localizada (1.4.1).")
 _pubspec_141.write_text(_p141.replace("version: 1.4.0+17", "version: 1.4.1+18", 1))
 
+
+# --- 1.4.2: globo do site garantido em todas as abas + botão em Gestão.
+# A barra superior é compartilhada pelas 4 abas (Scaffold único da
+# HomePage), então o globo já aparece em Início/Vendas/Clientes/Gestão;
+# a 1.4.1 foi publicada em etapas com o mesmo número e quem baixou no
+# meio ficou sem o globo. Esta versão republica com número novo, deixa o
+# globo verde e bem visível e adiciona o botão "Site e ajuda" em Gestão.
+def _rep142(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.4.2): {label}")
+    s = s.replace(old, new, 1)
+
+_rep142(
+    "              icon: const Icon(Icons.language),",
+    "              icon: const Icon(Icons.language, color: Color(0xFF138442)),",
+    "globo verde e visível na barra compartilhada",
+)
+_rep142(
+    "      _pricingSection(),",
+    """      _sectionTitle('Site e ajuda'),
+      const Text('Passo a passo de uso com imagens, Política de '
+          'Privacidade e Termos de Uso do Fiado Livre.'),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: () => _showSiteMenu(context),
+        icon: const Icon(Icons.language),
+        label: const Text('Site e ajuda'),
+      ),
+      _pricingSection(),""",
+    "botão Site e ajuda em Gestão",
+)
+if "Icons.language, color: Color(0xFF138442)" not in s or "_showSiteMenu(context)" not in s:
+    raise SystemExit("Globo/menu do site não localizado (1.4.2).")
+
+# Versão 1.4.2 sincronizada (pubspec + rótulo exibido no app/Sobre).
+if "'1.4.1'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.4.2).")
+s = s.replace("'1.4.1'", "'1.4.2'")
+_pubspec_142 = Path("pubspec.yaml")
+_p142 = _pubspec_142.read_text()
+if "version: 1.4.1+18" not in _p142:
+    raise SystemExit("Versão do pubspec não localizada (1.4.2).")
+_pubspec_142.write_text(_p142.replace("version: 1.4.1+18", "version: 1.4.2+19", 1))
+
 main.write_text(s)
+print("Versão 1.4.2: globo em todas as abas e botão Site e ajuda em Gestão aplicados.")
 print("Versão 1.4.1: dashboard verde com ícones na Início aplicado.")
