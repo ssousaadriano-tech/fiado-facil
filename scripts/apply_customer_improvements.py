@@ -6055,6 +6055,568 @@ if "version: 1.4.1+18" not in _p142:
     raise SystemExit("Versão do pubspec não localizada (1.4.2).")
 _pubspec_142.write_text(_p142.replace("version: 1.4.1+18", "version: 1.4.2+19", 1))
 
+
+
+# --- 1.5.0: polimento visual pedido pelo Adriano.
+# - Topo do dashboard em duas linhas separadas: valor em fiado (saldo
+#   em aberto dos clientes) e valor das vendas de hoje (aba Vendas),
+#   sem misturar venda do dia com fiado.
+# - Seção "Para cobrar"/Atrasados sai da Início (já está no dashboard).
+# - Cores por status no app inteiro: vencido vermelho, perto de
+#   vencer/vence hoje laranja, a vencer/em dia verde, quitado cinza.
+def _rep150(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.5.0): {label}")
+    s = s.replace(old, new, 1)
+
+def _sub150(pattern, new, label):
+    global s
+    s2, n = re.subn(pattern, lambda m: new, s, count=1, flags=re.S)
+    if n != 1:
+        raise SystemExit(f"Trecho não localizado (1.5.0): {label}")
+    s = s2
+
+# Tema: botões com altura tocável mínima, cantos consistentes e
+# indicador da barra inferior em verde claro.
+_rep150(
+    """    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF159447)),
+      useMaterial3: true, scaffoldBackgroundColor: const Color(0xFFF5F8F5)),""",
+    """    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF159447)),
+      useMaterial3: true,
+      scaffoldBackgroundColor: const Color(0xFFF5F8F5),
+      cardTheme: CardThemeData(
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: const BorderSide(color: Color(0xFFE1E8E1))),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 48),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      navigationBarTheme: const NavigationBarThemeData(
+        indicatorColor: Color(0xFFCDEED6),
+      ),
+    ),""",
+    "tema com botões tocáveis e cantos consistentes",
+)
+
+# Cores por status, num lugar só, usadas no dashboard, em Clientes e
+# no detalhe do cliente.
+_rep150(
+    "class DashboardPage extends StatelessWidget {",
+    """/// Cores por status do fiado, iguais no app inteiro:
+/// vencido vermelho, perto de vencer/vence hoje laranja,
+/// a vencer/em dia verde e quitado/sem saldo cinza.
+const Color _statusRed = Color(0xFFC62828);
+const Color _statusOrange = Color(0xFFEF6C00);
+const Color _statusGreen = Color(0xFF138442);
+const Color _statusGrey = Color(0xFF757575);
+
+Color _statusColor(String status) => switch (status) {
+      'Vencido' || 'Atrasado' => _statusRed,
+      'Perto de vencer' || 'Vence hoje' => _statusOrange,
+      'Quitado' || 'Sem fiados' => _statusGrey,
+      _ => _statusGreen,
+    };
+
+/// Marcador quadrado na cor do status (vermelho para vencido etc.).
+Widget _statusSquare(Color color) => Container(
+      width: 10,
+      height: 10,
+      decoration: BoxDecoration(
+          color: color, borderRadius: BorderRadius.circular(2)),
+    );
+
+class DashboardPage extends StatelessWidget {""",
+    "cores e marcador quadrado por status",
+)
+
+# A seção "Para cobrar" sai da Início: remove o método das listas de
+# alerta e o bloco que a montava. A cobrança continua pelo dashboard
+# (Vencidos/Perto de vencer abrem Clientes filtrado, com Cobrar).
+_sub150(
+    r"  Widget _alertSection\(.*?\n  @override\n  Widget build",
+    "  @override\n  Widget build",
+    "remoção das listas de alerta da Início",
+)
+_sub150(
+    r"      if \(store\.remindersEnabled\) \.\.\.\[.*?\n      \],\n      const SizedBox\(height: 22\),",
+    "      const SizedBox(height: 22),",
+    "remoção da seção Para cobrar da Início",
+)
+
+# Cálculos do dashboard: fiado em aberto separado das vendas do dia.
+_sub150(
+    r"    final today = _dateOnly\(DateTime\.now\(\)\);\n    final open =.*?    final needsBackup =",
+    """    final today = _dateOnly(DateTime.now());
+    final open = store.debts.where((d) => d.balance > 0).toList();
+    final openCustomers = open.map((d) => d.customerId).toSet().length;
+    final aVencer = store.debts
+        .where((d) => d.status == 'Em dia')
+        .fold(0.0, (sum, d) => sum + d.balance);
+    final salesToday = store.sales
+        .where((v) => _dateOnly(v.date) == today)
+        .fold(0.0, (sum, v) => sum + v.amount);
+    final salesMonth = store.sales
+        .where((v) => v.date.year == today.year && v.date.month == today.month)
+        .fold(0.0, (sum, v) => sum + v.amount);
+    final needsBackup =""",
+    "cálculos separados de fiado e vendas",
+)
+
+# Topo do dashboard em duas linhas: valor em fiado e valor das vendas.
+_sub150(
+    r"          InkWell\(\n            borderRadius: BorderRadius\.circular\(14\),\n            onTap: \(\) => onOpenCustomers\('todos'\),.*?          const SizedBox\(height: 16\),",
+    """          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onOpenCustomers('todos'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.receipt_long_outlined,
+                    color: Colors.white70, size: 18),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text('VALOR EM FIADO',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.white70, letterSpacing: 1)),
+                ),
+                Icon(Icons.chevron_right, color: Colors.white70, size: 18),
+              ]),
+              const SizedBox(height: 6),
+              Text(money.format(store.totalReceivable),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 30,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Text(open.isEmpty
+                  ? 'Nenhum fiado em aberto'
+                  : '${open.length} lançamento(s) em aberto • '
+                      '$openCustomers cliente(s) devendo',
+                  style: const TextStyle(color: Colors.white)),
+            ]),
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),
+            child: Divider(height: 1, color: Colors.white24),
+          ),
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onNavigate(1),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.point_of_sale_outlined,
+                    color: Colors.white70, size: 18),
+                SizedBox(width: 6),
+                Expanded(
+                  child: Text('VALOR DAS VENDAS DE HOJE',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Colors.white70, letterSpacing: 1)),
+                ),
+                Icon(Icons.chevron_right, color: Colors.white70, size: 18),
+              ]),
+              const SizedBox(height: 6),
+              Text(money.format(salesToday),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white, fontSize: 30,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 4),
+              Text('Vendas do mês: ${money.format(salesMonth)}',
+                  style: const TextStyle(color: Colors.white)),
+            ]),
+          ),
+          const SizedBox(height: 16),""",
+    "duas linhas no topo do dashboard",
+)
+
+# Grade do dashboard com cor por status e sem números duplicados:
+# saem "Vendas lançadas (fiados)" e "Pagamentos recebidos" (repetiam
+# o fiado bruto e o já recebido); entram "A vencer" e "Vendas do mês".
+_sub150(
+    r"          Row\(children: \[\n            Expanded\(child: _dashItem\('Vencidos'.*?        \]\)\),\n      if \(needsBackup\)",
+    """          Row(children: [
+            Expanded(child: _dashItem('Vencidos', money.format(store.overdue),
+                Icons.warning_amber,
+                accent: _statusRed,
+                onTap: () => onOpenCustomers('atrasados'))),
+            const SizedBox(width: 10),
+            Expanded(child: _dashItem('Perto de vencer',
+                money.format(store.nearDue), Icons.event,
+                accent: _statusOrange,
+                onTap: () => onOpenCustomers('perto'))),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: _dashItem('A vencer', money.format(aVencer),
+                Icons.event_available_outlined,
+                accent: const Color(0xFF2E7D32),
+                onTap: () => onOpenCustomers('emdia'))),
+            const SizedBox(width: 10),
+            Expanded(child: _dashItem('Já recebido',
+                money.format(store.received), Icons.check_circle_outline,
+                accent: const Color(0xFF00897B),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => PaymentsPage(store: store))))),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: _dashItem('Clientes',
+                store.customers.length.toString(), Icons.people_outline,
+                accent: const Color(0xFF1565C0),
+                onTap: () => onOpenCustomers('todos'))),
+            const SizedBox(width: 10),
+            Expanded(child: _dashItem('Vendas do mês',
+                money.format(salesMonth), Icons.point_of_sale_outlined,
+                accent: const Color(0xFF6A1B9A),
+                onTap: () => onNavigate(1))),
+          ]),
+        ])),
+      if (needsBackup)""",
+    "grade do dashboard com cores e sem duplicar números",
+)
+
+# Item do dashboard com selo colorido na cor do status.
+_rep150(
+    """Widget _dashItem(String label, String value, IconData icon,
+        {required VoidCallback onTap}) =>""",
+    """Widget _dashItem(String label, String value, IconData icon,
+        {required VoidCallback onTap, Color accent = Colors.white}) =>""",
+    "item do dashboard com cor de status",
+)
+_rep150(
+    """            Row(children: [
+              Icon(icon, color: Colors.white, size: 20),
+              const Spacer(),""",
+    """            Row(children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(8)),
+                child: Icon(icon, color: Colors.white, size: 18),
+              ),
+              const Spacer(),""",
+    "selo colorido do item do dashboard",
+)
+
+# Gestão: o interruptor do "Para cobrar" perde o sentido; vira uma
+# explicação curta de onde cobrar agora.
+_sub150(
+    r"      _sectionTitle\('Lembretes de cobrança'\),\n      SwitchListTile\(.*?\n      \),\n      _sectionTitle\('Backup dos dados'\),",
+    """      _sectionTitle('Cobrança'),
+      const Text('Quem está vencido ou perto de vencer aparece no '
+          'dashboard da Início, em vermelho e laranja. Toque em '
+          'Vencidos ou Perto de vencer para abrir a lista e cobrar '
+          'no WhatsApp com a mensagem pronta.'),
+      _sectionTitle('Backup dos dados'),""",
+    "Gestão sem interruptor do Para cobrar",
+)
+
+# Clientes: filtro novo "A vencer", chips coloridos por status,
+# marcador quadrado e saldo na cor do status.
+_rep150(
+    """  Widget _filterChip(String value, String label) => ChoiceChip(
+        label: Text(label),
+        selected: _filter == value,
+        onSelected: (_) => setState(() => _filter = value),
+      );""",
+    """  Widget _filterChip(String value, String label, [Color? color]) =>
+      ChoiceChip(
+        avatar: color == null ? null : _statusSquare(color),
+        label: Text(label),
+        selected: _filter == value,
+        selectedColor: color?.withOpacity(.18),
+        side: color == null ? null : BorderSide(color: color.withOpacity(.55)),
+        onSelected: (_) => setState(() => _filter = value),
+      );""",
+    "chips de filtro coloridos",
+)
+_rep150(
+    """      if (_filter == 'quitados' && group.balance > 0) continue;""",
+    """      if (_filter == 'emdia' && group.status != 'Em dia') continue;
+      if (_filter == 'quitados' && group.balance > 0) continue;""",
+    "filtro A vencer em Clientes",
+)
+_rep150(
+    """              _filterChip('todos', 'Todos'),
+              const SizedBox(width: 8),
+              _filterChip('atrasados', 'Atrasados'),
+              const SizedBox(width: 8),
+              _filterChip('hoje', 'Vence hoje'),
+              const SizedBox(width: 8),
+              _filterChip('perto', 'Perto de vencer'),
+              const SizedBox(width: 8),
+              _filterChip('quitados', 'Quitados'),""",
+    """              _filterChip('todos', 'Todos'),
+              const SizedBox(width: 8),
+              _filterChip('atrasados', 'Atrasados', _statusRed),
+              const SizedBox(width: 8),
+              _filterChip('hoje', 'Vence hoje', _statusOrange),
+              const SizedBox(width: 8),
+              _filterChip('perto', 'Perto de vencer', _statusOrange),
+              const SizedBox(width: 8),
+              _filterChip('emdia', 'A vencer', _statusGreen),
+              const SizedBox(width: 8),
+              _filterChip('quitados', 'Quitados', _statusGrey),""",
+    "chips com cor por status e A vencer",
+)
+_rep150(
+    """                    final color = status == 'Vencido'
+                        ? Colors.red
+                        : (status == 'Vence hoje' ||
+                                status == 'Perto de vencer')
+                            ? Colors.orange
+                            : status == 'Quitado'
+                                ? Colors.grey
+                                : Colors.green;""",
+    """                    final color = _statusColor(status);""",
+    "cor do status no card de Clientes",
+)
+_rep150(
+    """                                        Icon(Icons.circle,
+                                            size: 9, color: color),""",
+    """                                        _statusSquare(color),""",
+    "quadrado de status no card de Clientes",
+)
+_rep150(
+    """                                              color: settled
+                                                  ? Colors.black38
+                                                  : const Color(0xFF138442))),""",
+    """                                              color: settled
+                                                  ? _statusGrey
+                                                  : color)),""",
+    "saldo na cor do status",
+)
+
+# Ações do card com cores próprias: Cobrar verde, Fiado azul,
+# Pagar verde-azulado, Editar neutro, Excluir vermelho.
+_rep150(
+    """                            _cardAction(
+                                Icons.add_card,
+                                'Fiado',
+                                () => _addDebt(context, store,
+                                    initialCustomerId: c.id)),""",
+    """                            _cardAction(
+                                Icons.add_card,
+                                'Fiado',
+                                () => _addDebt(context, store,
+                                    initialCustomerId: c.id),
+                                color: const Color(0xFF1565C0)),""",
+    "ação Fiado azul",
+)
+_rep150(
+    """                            _cardAction(
+                                Icons.payments_outlined,
+                                'Pagar',
+                                balance > 0
+                                    ? () => _registerCustomerPayment(
+                                        context, store, c)
+                                    : null),""",
+    """                            _cardAction(
+                                Icons.payments_outlined,
+                                'Pagar',
+                                balance > 0
+                                    ? () => _registerCustomerPayment(
+                                        context, store, c)
+                                    : null,
+                                color: const Color(0xFF00897B)),""",
+    "ação Pagar verde-azulada",
+)
+_rep150(
+    """                            _cardAction(Icons.edit_outlined, 'Editar',
+                                () => _editCustomer(context, store, c)),""",
+    """                            _cardAction(Icons.edit_outlined, 'Editar',
+                                () => _editCustomer(context, store, c),
+                                color: const Color(0xFF616161)),""",
+    "ação Editar neutra",
+)
+_rep150(
+    "                                color: Colors.red),",
+    "                                color: _statusRed),",
+    "ação Excluir vermelha",
+)
+
+# Detalhe do cliente: saldo na cor do status mais urgente, compra com
+# quadrado e status coloridos e botões com cores próprias.
+_rep150(
+    """      final balance = _customerBalance(store, customer.id);
+      return Scaffold(""",
+    """      final balance = _customerBalance(store, customer.id);
+      final detailStatus = debts.any((d) => d.status == 'Vencido')
+          ? 'Vencido'
+          : debts.any((d) => d.status == 'Perto de vencer')
+              ? 'Perto de vencer'
+              : balance > 0
+                  ? 'Em dia'
+                  : 'Quitado';
+      return Scaffold(""",
+    "status mais urgente no detalhe",
+)
+_rep150(
+    """          Text('Saldo em aberto: ${money.format(balance)}',
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),""",
+    """          Row(children: [
+            _statusSquare(_statusColor(detailStatus)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Saldo em aberto: ${money.format(balance)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: _statusColor(detailStatus))),
+            ),
+          ]),""",
+    "saldo do detalhe na cor do status",
+)
+_rep150(
+    """            FilledButton.icon(
+              onPressed: balance > 0 ? () => _chargeCustomer(context, store, customer) : null,
+              icon: const Icon(Icons.chat),
+              label: const Text('Cobrar no WhatsApp'),
+            ),""",
+    """            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: _statusGreen,
+                  foregroundColor: Colors.white),
+              onPressed: balance > 0 ? () => _chargeCustomer(context, store, customer) : null,
+              icon: const Icon(Icons.chat),
+              label: const Text('Cobrar no WhatsApp'),
+            ),""",
+    "botão Cobrar verde no detalhe",
+)
+_rep150(
+    """            FilledButton.icon(
+              onPressed: balance > 0
+                  ? () => _registerCustomerPayment(context, store, customer)
+                  : null,
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Registrar pagamento'),
+            ),""",
+    """            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF00897B),
+                  foregroundColor: Colors.white),
+              onPressed: balance > 0
+                  ? () => _registerCustomerPayment(context, store, customer)
+                  : null,
+              icon: const Icon(Icons.payments_outlined),
+              label: const Text('Registrar pagamento'),
+            ),""",
+    "botão Pagar verde-azulado no detalhe",
+)
+_rep150(
+    """            OutlinedButton.icon(
+              onPressed: () => _editCustomer(context, store, customer),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Editar cliente'),
+            ),""",
+    """            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF616161)),
+              onPressed: () => _editCustomer(context, store, customer),
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Editar cliente'),
+            ),""",
+    "botão Editar neutro no detalhe",
+)
+_rep150(
+    """              icon: const Icon(Icons.delete_outline, color: Colors.red),
+              label: const Text('Excluir cliente', style: TextStyle(color: Colors.red)),""",
+    """              style: OutlinedButton.styleFrom(
+                  foregroundColor: _statusRed,
+                  side: const BorderSide(color: _statusRed)),
+              icon: const Icon(Icons.delete_outline, color: _statusRed),
+              label: const Text('Excluir cliente', style: TextStyle(color: _statusRed)),""",
+    "botão Excluir vermelho no detalhe",
+)
+_rep150(
+    """                Text('${d.purchaseDate == null ? '' : 'Compra em ${dates.format(d.purchaseDate!)} • '}'
+                    'Vence ${dates.format(d.due)} • ${d.status}'
+                    '${d.balance > 0 ? ' • Saldo ${money.format(d.balance)}' : ''}',
+                    style: const TextStyle(color: Colors.black54, fontSize: 13)),""",
+    """                const SizedBox(height: 4),
+                Row(children: [
+                  _statusSquare(_statusColor(d.status)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                        '${d.status == 'Vencido' ? 'Atrasado' : d.status}'
+                        ' • Vence ${dates.format(d.due)}'
+                        '${d.balance > 0 ? ' • Saldo ${money.format(d.balance)}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: _statusColor(d.status),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ]),
+                if (d.purchaseDate != null)
+                  Text('Compra em ${dates.format(d.purchaseDate!)}',
+                      style: const TextStyle(
+                          color: Colors.black54, fontSize: 13)),""",
+    "compra com quadrado e status coloridos no detalhe",
+)
+
+# Vendas: cada lançamento com selo verde, para leitura rápida.
+_rep150(
+    """                            child: Row(children: [
+                              const Expanded(
+                                child: Text('Venda',""",
+    """                            child: Row(children: [
+                              Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                    color: const Color(0xFFE6F5EA),
+                                    borderRadius: BorderRadius.circular(8)),
+                                child: const Icon(
+                                    Icons.point_of_sale_outlined,
+                                    color: _statusGreen,
+                                    size: 18),
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text('Venda',""",
+    "selo verde nos lançamentos de venda",
+)
+
+# Conferências finais do polimento.
+for _needle in ("VALOR EM FIADO", "VALOR DAS VENDAS DE HOJE", "A vencer",
+                "_statusSquare", "_statusColor"):
+    if _needle not in s:
+        raise SystemExit(f"Polimento não localizado (1.5.0): {_needle}")
+if "Para cobrar" in s or "Vendas lançadas (fiados)" in s:
+    raise SystemExit("Texto antigo ainda presente (1.5.0).")
+
+# Versão 1.5.0 sincronizada (pubspec + rótulo exibido no app/Sobre).
+if "'1.4.2'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.5.0).")
+s = s.replace("'1.4.2'", "'1.5.0'")
+_pubspec_150 = Path("pubspec.yaml")
+_p150 = _pubspec_150.read_text()
+if "version: 1.4.2+19" not in _p150:
+    raise SystemExit("Versão do pubspec não localizada (1.5.0).")
+_pubspec_150.write_text(_p150.replace("version: 1.4.2+19", "version: 1.5.0+20", 1))
+
 main.write_text(s)
-print("Versão 1.4.2: globo em todas as abas e botão Site e ajuda em Gestão aplicados.")
-print("Versão 1.4.1: dashboard verde com ícones na Início aplicado.")
+print("Versão 1.5.0: dashboard em duas linhas, Início sem Para cobrar e cores por status aplicados.")
