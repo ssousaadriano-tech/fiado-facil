@@ -6618,5 +6618,77 @@ if "version: 1.4.2+19" not in _p150:
     raise SystemExit("Versão do pubspec não localizada (1.5.0).")
 _pubspec_150.write_text(_p150.replace("version: 1.4.2+19", "version: 1.5.0+20", 1))
 
+# --- 1.5.1: relatório do cliente limpo, uma informação por linha.
+# Pedido do Adriano: apenas o que a pessoa comprou, o valor e o total,
+# sem repetir a compra nas seções comprou/pagou/em aberto.
+_report151 = r'''String _statementText(AppStore store, Customer customer) {
+  final open = store.debts
+      .where((d) => d.customerId == customer.id && d.balance > 0)
+      .toList()
+    ..sort((a, b) =>
+        (a.purchaseDate ?? a.due).compareTo(b.purchaseDate ?? b.due));
+  final balance = _customerBalance(store, customer.id);
+  final buffer = StringBuffer();
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('*${store.shopName.trim()}*');
+  }
+  buffer.writeln('Cliente: ${customer.name}');
+  if (open.isEmpty || balance <= 0) {
+    buffer
+      ..writeln('')
+      ..writeln('Conta quitada. Não há saldo em aberto.');
+    return buffer.toString().trim();
+  }
+  for (final d in open) {
+    buffer.writeln('');
+    if (d.purchaseDate != null) {
+      buffer.writeln('Compra em ${dates.format(d.purchaseDate!)}');
+    }
+    final items = d.description
+        .split(', ')
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList();
+    if (items.isEmpty) {
+      buffer.writeln('• Compra');
+    } else {
+      for (final item in items) {
+        buffer.writeln('• $item');
+      }
+    }
+    buffer.writeln('Valor: ${money.format(d.balance)}');
+  }
+  buffer
+    ..writeln('')
+    ..writeln('*Total: ${money.format(balance)}*');
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  return buffer.toString().trim();
+}'''
+s, _n151 = re.subn(
+    r"String _statementText\(AppStore store, Customer customer\) \{.*?\n\}\n\nString _receiptText",
+    lambda _m: _report151 + "\n\nString _receiptText",
+    s,
+    count=1,
+    flags=re.S,
+)
+if _n151 != 1:
+    raise SystemExit("Função do relatório não localizada (1.5.1).")
+for _old151 in ("*O que comprou*", "*O que pagou*", "*O que está em aberto*",
+                "Relatório detalhado de fiado"):
+    if _old151 in s:
+        raise SystemExit(f"Texto antigo do relatório ainda presente (1.5.1): {_old151}")
+
+# Versão 1.5.1 sincronizada (pubspec + rótulo exibido no app/Sobre).
+if "'1.5.0'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.5.1).")
+s = s.replace("'1.5.0'", "'1.5.1'")
+_pubspec_151 = Path("pubspec.yaml")
+_p151 = _pubspec_151.read_text()
+if "version: 1.5.0+20" not in _p151:
+    raise SystemExit("Versão do pubspec não localizada (1.5.1).")
+_pubspec_151.write_text(_p151.replace("version: 1.5.0+20", "version: 1.5.1+21", 1))
+
 main.write_text(s)
-print("Versão 1.5.0: dashboard em duas linhas, Início sem Para cobrar e cores por status aplicados.")
+print("Versão 1.5.1: relatório do cliente limpo, uma informação por linha.")
