@@ -4888,3 +4888,866 @@ _pubspec_131.write_text(_p131.replace("version: 1.3.0+15", "version: 1.3.1+16", 
 
 main.write_text(s)
 print("Versão 1.3.1: chave Pix editável na tela aplicada.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.4.0: cinco pedidos do Adriano com fotos do app.
+# 1) Excluir cliente sempre possível (demonstração/teste e novos, mesmo
+#    com fiados quitados ou saldo em aberto), com confirmação clara e a
+#    cópia anterior preservada para o "Recuperar dados anteriores";
+#    cliente de demonstração não volta depois de excluído. Botão
+#    "Compartilhar o app" em Gestão (não existia; compartilhar dava erro
+#    para ele), com link de download e cópia de reserva se falhar.
+# 2) Nome do estabelecimento editável junto da chave Pix em Gestão; na
+#    primeira cobrança sem nome/Pix, o diálogo pede os dois uma vez.
+#    A mensagem identifica quem envia (assinatura "— <nome>").
+# 3) Resumo financeiro sai da Gestão e vai para a Início, mesmo conteúdo.
+# 4) "Enviar relatório" no detalhe do cliente: compras e pagamentos em
+#    ordem de data, totais, saldo que ainda deve, vencimento e Pix.
+# 5) Cards da Início clicáveis: Vencidos/Perto de vencer abrem Clientes
+#    já filtrado, Já recebido abre a lista de pagamentos, Clientes e
+#    Contas a receber abrem a aba Clientes.
+# ---------------------------------------------------------------------------
+
+def _rep140(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.4.0): {label}")
+    s = s.replace(old, new, 1)
+
+# --- 1a. Cópia anterior de verdade: lista vazia explícita (exclusão) é
+# respeitada na abertura, sem ressuscitar; a cópia anterior guarda o
+# estado de antes da exclusão para o "Recuperar dados anteriores".
+_rep140(
+    """    try {
+      final primary = decode(prefs!.getString(key));
+      if (primary.isNotEmpty) return primary;
+      // Lista principal vazia mas cópia anterior com dados: recupera a
+      // cópia em vez de aceitar a perda silenciosamente. Exclusões
+      // explícitas atualizam a cópia junto, então não ressuscitam.
+      final prev = decode(prefs!.getString('${key}_prev'));
+      return prev.isNotEmpty ? prev : primary;
+    } catch (_) {""",
+    """    final raw = prefs!.getString(key);
+    if (raw == null) {
+      // Sem lista principal (nunca salvou ou sumiu): usa a cópia anterior.
+      try {
+        return decode(prefs!.getString('${key}_prev'));
+      } catch (_) {
+        return <T>[];
+      }
+    }
+    try {
+      // Lista principal presente é a verdade, inclusive vazia: excluir
+      // todos os clientes é ação explícita e não pode ressuscitar da
+      // cópia anterior. A trava do save() já impede apagar sem querer.
+      return decode(raw);
+    } catch (_) {""",
+    "leitura com cópia anterior",
+)
+_rep140(
+    """        await p.setString(key, json);
+        if (allowEmpty) await p.setString('${key}_prev', json);""",
+    """        await p.setString(key, json);
+        // A cópia anterior fica com o estado de antes deste salvamento,
+        // inclusive em exclusões e restaurações, para o botão
+        // "Recuperar dados anteriores" conseguir voltar atrás.""",
+    "cópia anterior na exclusão",
+)
+# Cliente de demonstração só na primeira abertura de verdade; depois de
+# excluído, não volta.
+_rep140(
+    "    if (customers.isEmpty && debts.isEmpty) {",
+    "    if (customers.isEmpty && debts.isEmpty &&\n"
+    "        !prefs!.containsKey('customers')) {",
+    "demonstração só na primeira abertura",
+)
+# Excluir cliente apaga junto os fiados dele (a confirmação avisa).
+_rep140(
+    """  bool deleteCustomer(String customerId) {
+    if (debts.any((d) => d.customerId == customerId)) return false;
+    customers.removeWhere((c) => c.id == customerId);
+    save(allowEmpty: true);
+    return true;
+  }""",
+    """  bool deleteCustomer(String customerId) {
+    customers.removeWhere((c) => c.id == customerId);
+    debts.removeWhere((d) => d.customerId == customerId);
+    save(allowEmpty: true);
+    return true;
+  }""",
+    "excluir cliente com fiados",
+)
+_rep140(
+    """  void deleteSale(SaleRecord sale) {
+    sales.remove(sale);
+    save();
+  }""",
+    """  void deleteSale(SaleRecord sale) {
+    sales.remove(sale);
+    save(allowEmpty: true);
+  }""",
+    "excluir última venda",
+)
+_rep140(
+    r'''Future<void> _confirmDeleteCustomer(BuildContext context, AppStore store, Customer customer, double balance) async {
+  final linkedDebts = store.debts.where((d) => d.customerId == customer.id).length;
+  final canDelete = linkedDebts == 0;
+  final ok = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+    title: Text(canDelete ? 'Excluir cliente?' : 'Cliente possui fiados'),
+    content: Text(canDelete
+      ? 'Deseja excluir ${customer.name}? Não será possível desfazer.'
+      : 'Não é possível excluir ${customer.name} porque existem ${linkedDebts} fiado(s) vinculado(s), com saldo de ${money.format(balance)}. Exclua ou quite os fiados individualmente para preservar o histórico financeiro.'),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: Text(canDelete ? 'Cancelar' : 'Fechar')),
+      if (canDelete) FilledButton.tonal(
+        style: FilledButton.styleFrom(foregroundColor: Colors.red),
+        onPressed: () => Navigator.pop(dialogContext, true),
+        child: const Text('Excluir cliente'),
+      ),
+    ],
+  ));
+  if (ok == true) {
+    final deleted = store.deleteCustomer(customer.id);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(deleted
+        ? 'Cliente excluído. O histórico financeiro foi preservado.'
+        : 'Não é possível excluir: este cliente possui fiados vinculados. O histórico foi preservado.'),
+    ));
+  }
+}''',
+    r'''Future<void> _confirmDeleteCustomer(BuildContext context, AppStore store, Customer customer, double balance) async {
+  final linkedDebts = store.debts.where((d) => d.customerId == customer.id).length;
+  final String message;
+  if (balance > 0) {
+    message = 'Excluir ${customer.name} apaga também os $linkedDebts fiado(s) '
+        'dele, com saldo em aberto de ${money.format(balance)}. '
+        'Esse valor sai das suas contas a receber e o histórico some.\n\n'
+        'Se foi engano, dá para voltar em Gestão > Recuperar dados '
+        'anteriores logo depois de excluir.';
+  } else if (linkedDebts > 0) {
+    message = 'Deseja excluir ${customer.name}? Os $linkedDebts fiado(s) '
+        'já quitado(s) dele serão apagados junto, com o histórico de '
+        'compras e pagamentos.';
+  } else {
+    message = 'Deseja excluir ${customer.name}?';
+  }
+  final ok = await showDialog<bool>(context: context, builder: (dialogContext) => AlertDialog(
+    title: Text(balance > 0 ? 'Excluir cliente e fiados?' : 'Excluir cliente?'),
+    content: Text(message),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+          child: const Text('Cancelar')),
+      FilledButton.tonal(
+        style: FilledButton.styleFrom(foregroundColor: Colors.red),
+        onPressed: () => Navigator.pop(dialogContext, true),
+        child: Text(balance > 0 ? 'Excluir tudo' : 'Excluir cliente'),
+      ),
+    ],
+  ));
+  if (ok == true) {
+    store.deleteCustomer(customer.id);
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text('${customer.name} excluído. Se foi engano, use '
+          'Gestão > Recuperar dados anteriores.'),
+    ));
+  }
+}''',
+    "confirmação de exclusão de cliente",
+)
+
+# --- 2a. Flag "já perguntou nome/Pix na cobrança" (pergunta uma vez só).
+_rep140(
+    "  bool remindersEnabled = true;",
+    "  bool remindersEnabled = true;\n  bool chargeSetupAsked = false;",
+    "flag nome/Pix",
+)
+_rep140(
+    "    remindersEnabled = prefs!.getBool('remindersEnabled') ?? true;",
+    "    remindersEnabled = prefs!.getBool('remindersEnabled') ?? true;\n"
+    "    chargeSetupAsked = prefs!.getBool('chargeSetupAsked') ?? false;",
+    "leitura flag nome/Pix",
+)
+_rep140(
+    "    final reminders = remindersEnabled;",
+    "    final reminders = remindersEnabled;\n    final chargeAsked = chargeSetupAsked;",
+    "snapshot flag nome/Pix",
+)
+_rep140(
+    "      await p.setBool('remindersEnabled', reminders);",
+    "      await p.setBool('remindersEnabled', reminders);\n"
+    "      await p.setBool('chargeSetupAsked', chargeAsked);",
+    "gravação flag nome/Pix",
+)
+
+# --- 5a. Navegação da Início para Clientes já filtrado.
+_rep140(
+    """class _HomePageState extends State<HomePage> {
+  int index = 0;""",
+    """class _HomePageState extends State<HomePage> {
+  int index = 0;
+  String customersFilter = 'todos';""",
+    "filtro vindo da Início",
+)
+_rep140(
+    """        DashboardPage(store: widget.store, onNavigate: (i) => setState(() => index = i)),
+        SalesPage(store: widget.store),
+        CustomersPage(store: widget.store),""",
+    """        DashboardPage(store: widget.store,
+            onNavigate: (i) => setState(() => index = i),
+            onOpenCustomers: (filter) => setState(() {
+                  customersFilter = filter;
+                  index = 2;
+                })),
+        SalesPage(store: widget.store),
+        CustomersPage(
+            key: ValueKey(customersFilter),
+            store: widget.store,
+            initialFilter: customersFilter),""",
+    "páginas com filtro",
+)
+_rep140(
+    "bottomNavigationBar: NavigationBar(selectedIndex: index, onDestinationSelected: (v) => setState(() => index = v),",
+    "bottomNavigationBar: NavigationBar(selectedIndex: index, onDestinationSelected: (v) => setState(() {\n"
+    "              index = v;\n"
+    "              if (v == 2) customersFilter = 'todos';\n"
+    "            }),",
+    "aba Clientes sem filtro preso",
+)
+_rep140(
+    """class DashboardPage extends StatelessWidget {
+  const DashboardPage({super.key, required this.store, required this.onNavigate});
+  final AppStore store;
+  final ValueChanged<int> onNavigate;""",
+    """class DashboardPage extends StatelessWidget {
+  const DashboardPage(
+      {super.key,
+      required this.store,
+      required this.onNavigate,
+      required this.onOpenCustomers});
+  final AppStore store;
+  final ValueChanged<int> onNavigate;
+  final ValueChanged<String> onOpenCustomers;""",
+    "Dashboard recebe abertura filtrada",
+)
+# Contas a receber clicável.
+_rep140(
+    """    return ListView(padding: const EdgeInsets.all(16), children: [
+      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(""",
+    """    return ListView(padding: const EdgeInsets.all(16), children: [
+      InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => onOpenCustomers('todos'),
+        child: Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(""",
+    "contas a receber clicável (abre)",
+)
+_rep140(
+    """          Text('${store.debts.length} lançamentos • ${store.customers.length} clientes',
+            style: const TextStyle(color: Colors.white)),
+        ])),""",
+    """          Text('${store.debts.length} lançamentos • ${store.customers.length} clientes',
+            style: const TextStyle(color: Colors.white)),
+        ]))),""",
+    "contas a receber clicável (fecha)",
+)
+# Cards de métrica clicáveis + resumo financeiro na Início (item 3).
+_rep140(
+    """      Row(children: [
+        Expanded(child: _metric('Vencidos', store.overdue, Colors.red, Icons.warning_amber)),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Perto de vencer', store.nearDue, Colors.orange, Icons.event)),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _metric('Já recebido', store.received, Colors.green, Icons.check_circle_outline)),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Clientes', store.customers.length.toDouble(), Colors.blue, Icons.people_outline, numeric: false)),
+      ]),
+      const SizedBox(height: 22),""",
+    """      Row(children: [
+        Expanded(child: _metric('Vencidos', store.overdue, Colors.red,
+            Icons.warning_amber,
+            onTap: () => onOpenCustomers('atrasados'))),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Perto de vencer', store.nearDue,
+            Colors.orange, Icons.event,
+            onTap: () => onOpenCustomers('perto'))),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _metric('Já recebido', store.received, Colors.green,
+            Icons.check_circle_outline,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => PaymentsPage(store: store))))),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Clientes',
+            store.customers.length.toDouble(), Colors.blue,
+            Icons.people_outline,
+            numeric: false, onTap: () => onOpenCustomers('todos'))),
+      ]),
+      const SizedBox(height: 22),
+      const Text('Resumo financeiro',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 10),
+      Card(color: Colors.white, child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(children: [
+          _dreRow('Vendas lançadas (fiados)',
+              store.debts.fold(0.0, (s, d) => s + d.amount)),
+          _dreRow('Pagamentos recebidos', store.received),
+          _dreRow('Contas ainda a receber', store.totalReceivable),
+          _dreRow('Valores vencidos', store.overdue),
+        ]),
+      )),
+      const SizedBox(height: 8),
+      const Text(
+          'Esta é uma visão inicial de contas a receber, não uma DRE contábil completa.',
+          style: TextStyle(fontSize: 12, color: Colors.black54)),
+      const SizedBox(height: 22),""",
+    "cards clicáveis e resumo na Início",
+)
+_rep140(
+    r'''Widget _metric(String label, double value, Color color, IconData icon, {bool numeric = true}) =>
+  Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white,
+    borderRadius: BorderRadius.circular(16), border: Border.all(color: Colors.black12)),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, color: color), const SizedBox(height: 8),
+      Text(numeric ? money.format(value) : value.toInt().toString(),
+        style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+      Text(label, style: const TextStyle(color: Colors.black54, fontSize: 12)),
+    ]));''',
+    r'''Widget _metric(String label, double value, Color color, IconData icon,
+        {bool numeric = true, VoidCallback? onTap}) =>
+    Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.black12)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, color: color),
+              const Spacer(),
+              if (onTap != null)
+                const Icon(Icons.chevron_right,
+                    size: 18, color: Colors.black38),
+            ]),
+            const SizedBox(height: 8),
+            Text(numeric ? money.format(value) : value.toInt().toString(),
+                style: const TextStyle(
+                    fontSize: 19, fontWeight: FontWeight.bold)),
+            Text(label,
+                style: const TextStyle(color: Colors.black54, fontSize: 12)),
+          ]),
+        ),
+      ),
+    );
+
+/// Lista de pagamentos já recebidos, aberta pelo card "Já recebido".
+class PaymentsPage extends StatelessWidget {
+  const PaymentsPage({super.key, required this.store});
+  final AppStore store;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: store,
+        builder: (context, _) {
+          final entries =
+              <({Customer? customer, Debt debt, PaymentRecord payment})>[];
+          for (final debt in store.debts) {
+            final matches =
+                store.customers.where((c) => c.id == debt.customerId);
+            final customer = matches.isEmpty ? null : matches.first;
+            for (final payment in debt.payments) {
+              entries.add((customer: customer, debt: debt, payment: payment));
+            }
+          }
+          entries.sort((a, b) => b.payment.date.compareTo(a.payment.date));
+          final recorded =
+              entries.fold(0.0, (s, e) => s + e.payment.amount);
+          final undated = store.received - recorded;
+          return Scaffold(
+            appBar: AppBar(title: const Text('Pagamentos recebidos')),
+            body: entries.isEmpty && store.received <= 0
+                ? const Center(
+                    child: Text('Nenhum pagamento recebido ainda.'))
+                : ListView(padding: const EdgeInsets.all(16), children: [
+                    Text('Total já recebido: ${money.format(store.received)}',
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.bold)),
+                    if (undated > 0.005) ...[
+                      const SizedBox(height: 6),
+                      Text('Inclui ${money.format(undated)} de pagamentos '
+                          'anteriores sem data registrada.',
+                          style: const TextStyle(color: Colors.black54)),
+                    ],
+                    const SizedBox(height: 12),
+                    ...entries.map((e) => Card(
+                          color: Colors.white,
+                          child: ListTile(
+                            leading: const CircleAvatar(
+                                backgroundColor: Color(0xFFE6F5EA),
+                                child: Icon(Icons.payments_outlined,
+                                    color: Color(0xFF138442))),
+                            title: Text(e.customer?.name ??
+                                store.customerName(e.debt.customerId)),
+                            subtitle: Text(
+                                '${dates.format(e.payment.date)} • ${e.debt.description}'),
+                            trailing: Text(money.format(e.payment.amount),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.bold)),
+                            onTap: e.customer == null
+                                ? null
+                                : () => _openCustomerDetail(
+                                    context, store, e.customer!),
+                          ),
+                        )),
+                  ]),
+          );
+        },
+      );
+}''',
+    "card clicável e lista de pagamentos",
+)
+
+# --- 5b. Filtro inicial e filtro "Perto de vencer" na aba Clientes.
+_rep140(
+    """class CustomersPage extends StatefulWidget {
+  const CustomersPage({super.key, required this.store});
+  final AppStore store;""",
+    """class CustomersPage extends StatefulWidget {
+  const CustomersPage(
+      {super.key, required this.store, this.initialFilter = 'todos'});
+  final AppStore store;
+  final String initialFilter;""",
+    "Clientes com filtro inicial",
+)
+_rep140(
+    """  String _sort = 'nome';
+  String _filter = 'todos';""",
+    """  String _sort = 'nome';
+  late String _filter;
+
+  @override
+  void initState() {
+    super.initState();
+    _filter = widget.initialFilter;
+  }""",
+    "estado do filtro inicial",
+)
+_rep140(
+    """      if (_filter == 'hoje' && group.status != 'Vence hoje') continue;""",
+    """      if (_filter == 'hoje' && group.status != 'Vence hoje') continue;
+      if (_filter == 'perto' &&
+          group.status != 'Perto de vencer' &&
+          group.status != 'Vence hoje') {
+        continue;
+      }""",
+    "filtro perto de vencer",
+)
+_rep140(
+    """              _filterChip('hoje', 'Vence hoje'),
+              const SizedBox(width: 8),""",
+    """              _filterChip('hoje', 'Vence hoje'),
+              const SizedBox(width: 8),
+              _filterChip('perto', 'Perto de vencer'),
+              const SizedBox(width: 8),""",
+    "chip perto de vencer",
+)
+
+# --- 2b. Gestão: nome do estabelecimento junto da chave Pix, no mesmo
+# card; a seção separada de configurações sai para não duplicar.
+_rep140(
+    """              Text('Minha chave Pix',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),""",
+    """              Text('Estabelecimento e Pix',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),""",
+    "título do card estabelecimento/Pix",
+)
+_rep140(
+    """            const Text('Cadastre a sua chave Pix. Ela entra sozinha na '
+                'mensagem de cobrança do WhatsApp e no extrato, para o '
+                'cliente pagar você.'),""",
+    """            const Text('Cadastre o nome do seu estabelecimento e a sua '
+                'chave Pix. Eles entram sozinhos na mensagem de cobrança '
+                'do WhatsApp, para o cliente saber quem está cobrando e '
+                'pagar você.'),""",
+    "texto do card estabelecimento/Pix",
+)
+_rep140(
+    """            const SizedBox(height: 12),
+            TextField(
+              controller: pixKey,""",
+    """            const SizedBox(height: 12),
+            TextField(
+              controller: shopName,
+              decoration: InputDecoration(
+                labelText: 'Nome do estabelecimento',
+                hintText: 'Ex.: Mercadinho do Zé',
+                filled: true, fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: pixKey,""",
+    "campo nome do estabelecimento no card",
+)
+_rep140(
+    """                      content: Text(store.pixKey.isEmpty
+                          ? 'Chave Pix apagada. A cobrança vai pedir a chave de novo.'
+                          : 'Chave Pix salva. Ela já entra nas próximas cobranças.')));""",
+    """                      content: Text(store.pixKey.isEmpty &&
+                              store.shopName.isEmpty
+                          ? 'Nome e chave Pix apagados.'
+                          : 'Nome e chave Pix salvos. Eles já entram nas próximas cobranças.')));""",
+    "confirmação nome/Pix",
+)
+_rep140(
+    "              label: const Text('Salvar chave Pix'),",
+    "              label: const Text('Salvar nome e chave Pix'),",
+    "botão salvar nome/Pix",
+)
+_rep140(
+    """      _sectionTitle('Configurações da loja'),
+      const Text('Nome usado nas cobranças pelo WhatsApp, extratos e recibos.'),
+      const SizedBox(height: 14),
+      TextField(
+        controller: shopName,
+        decoration: InputDecoration(
+          labelText: 'Nome da loja / comerciante',
+          filled: true, fillColor: Colors.white,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      const SizedBox(height: 10),
+      FilledButton.icon(
+        onPressed: () async {
+          store.shopName = shopName.text.trim();
+          store.pixKey = pixKey.text.trim();
+          await store.save();
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Configurações salvas.')));
+          }
+        },
+        icon: const Icon(Icons.save),
+        label: const Text('Salvar configurações'),
+      ),
+      _sectionTitle('Lembretes de cobrança'),""",
+    "      _sectionTitle('Lembretes de cobrança'),",
+    "remove configurações duplicadas",
+)
+# --- 3. Resumo financeiro sai da Gestão (foi para a Início).
+_rep140(
+    """      _pricingSection(),
+      _sectionTitle('Resumo financeiro'),
+      _dreRow('Vendas lançadas (fiados)', store.debts.fold(0.0, (s, d) => s + d.amount)),
+      _dreRow('Pagamentos recebidos', store.received),
+      _dreRow('Contas ainda a receber', store.totalReceivable),
+      _dreRow('Valores vencidos', store.overdue),
+      const SizedBox(height: 10),
+      const Text('Esta é uma visão inicial de contas a receber, não uma DRE contábil completa.',
+        style: TextStyle(fontSize: 12, color: Colors.black54)),""",
+    "      _pricingSection(),",
+    "resumo sai da Gestão",
+)
+# --- 1b. Compartilhar o app em Gestão, com cópia de reserva se o
+# compartilhamento do Android falhar.
+_rep140(
+    """      OutlinedButton.icon(
+        onPressed: () => _manualUpdateCheck(context),
+        icon: const Icon(Icons.system_update),
+        label: const Text('Verificar atualização'),
+      ),
+      _pricingSection(),""",
+    r"""      OutlinedButton.icon(
+        onPressed: () => _manualUpdateCheck(context),
+        icon: const Icon(Icons.system_update),
+        label: const Text('Verificar atualização'),
+      ),
+      _sectionTitle('Compartilhar o app'),
+      const Text('Envie o Fiado Livre para outro comerciante testar. '
+          'Não precisa cadastro nem login: é baixar, instalar e usar.'),
+      const SizedBox(height: 10),
+      FilledButton.icon(
+        onPressed: () async {
+          const shareText = 'Oi! Estou usando o app Fiado Livre para '
+              'controlar fiado, vendas do dia e preço dos produtos. '
+              'Você pode baixar e testar aqui:\n'
+              'https://github.com/ssousaadriano-tech/fiado-facil/releases/download/fiado-facil-latest/app-release.apk\n'
+              'Depois de baixar, toca no arquivo e em Instalar. Se o '
+              'celular avisar que o arquivo pode ser prejudicial, toca '
+              'em Manter e permite instalar. Não precisa fazer '
+              'cadastro nem login, é só abrir e usar.';
+          try {
+            await SharePlus.instance.share(
+                ShareParams(text: shareText, subject: 'Fiado Livre'));
+          } catch (_) {
+            await Clipboard.setData(const ClipboardData(text: shareText));
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Não deu para abrir o compartilhamento. '
+                      'A mensagem com o link foi copiada: cole no '
+                      'WhatsApp de quem você quer enviar.')));
+            }
+          }
+        },
+        icon: const Icon(Icons.share),
+        label: const Text('Compartilhar o app'),
+      ),
+      _pricingSection(),""",
+    "compartilhar o app em Gestão",
+)
+
+# --- 2c. Mensagem de cobrança identifica quem envia, com assinatura.
+_rep140(
+    "        '${store.shopName.trim().isEmpty ? '' : ' aqui na ${store.shopName.trim()}'}: '",
+    "        ': '",
+    "tira 'aqui na loja' da cobrança",
+)
+_rep140(
+    """  buffer.writeln('Se já tiver pago, por favor desconsidere. Obrigado!');
+  return buffer.toString().trim();
+}""",
+    """  buffer.writeln('Se já tiver pago, por favor desconsidere. Obrigado!');
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('— ${store.shopName.trim()}');
+  }
+  return buffer.toString().trim();
+}""",
+    "assinatura na cobrança",
+)
+# Recibos também assinam com o nome do estabelecimento.
+if s.count("  buffer.writeln('Obrigado!');") != 2:
+    raise SystemExit("Recibos não localizados (1.4.0).")
+s = s.replace(
+    "  buffer.writeln('Obrigado!');",
+    "  buffer.writeln('Obrigado!');\n"
+    "  if (store.shopName.trim().isNotEmpty) {\n"
+    "    buffer.writeln('— ${store.shopName.trim()}');\n"
+    "  }",
+)
+
+# --- 4. Relatório do cliente para enviar: compras e pagamentos em ordem
+# de data, totais, saldo que ainda deve, vencimento e Pix.
+_report140 = r'''String _statementText(AppStore store, Customer customer) {
+  final debts = store.debts.where((d) => d.customerId == customer.id).toList();
+  final timeline = <({DateTime date, String line})>[];
+  var undatedPayments = 0.0;
+  for (final d in debts) {
+    final purchaseDate = d.purchaseDate ?? d.due;
+    timeline.add((
+      date: purchaseDate,
+      line: '${dates.format(purchaseDate)} • Compra: ${d.description} — '
+          '${money.format(d.amount)} (vence ${dates.format(d.due)})',
+    ));
+    final recorded = d.payments.fold(0.0, (s, p) => s + p.amount);
+    if (d.paid - recorded > 0.005) undatedPayments += d.paid - recorded;
+    for (final p in d.payments) {
+      timeline.add((
+        date: p.date,
+        line: '${dates.format(p.date)} • Pagamento: '
+            '${money.format(p.amount)} (${d.description})',
+      ));
+    }
+  }
+  timeline.sort((a, b) => a.date.compareTo(b.date));
+  final totalBought = debts.fold(0.0, (s, d) => s + d.amount);
+  final totalPaid = debts.fold(0.0, (s, d) => s + d.paid);
+  final balance = _customerBalance(store, customer.id);
+  final open = debts.where((d) => d.balance > 0).toList()
+    ..sort((a, b) => a.due.compareTo(b.due));
+  final buffer = StringBuffer()
+    ..writeln('*Relatório de fiado${store.shopName.trim().isEmpty ? '' : ' — ${store.shopName.trim()}'}*')
+    ..writeln('Cliente: ${customer.name}')
+    ..writeln('Emitido em ${dates.format(DateTime.now())}')
+    ..writeln('------------------------------');
+  if (timeline.isEmpty) {
+    buffer.writeln('Nenhuma compra lançada.');
+  }
+  for (final entry in timeline) {
+    buffer.writeln(entry.line);
+  }
+  if (undatedPayments > 0.005) {
+    buffer.writeln('Pagamentos anteriores (sem data registrada): '
+        '${money.format(undatedPayments)}');
+  }
+  buffer
+    ..writeln('------------------------------')
+    ..writeln('Total comprado: ${money.format(totalBought)}')
+    ..writeln('Total pago: ${money.format(totalPaid)}')
+    ..writeln(balance > 0
+        ? '*Saldo que ainda deve: ${money.format(balance)}*'
+        : '*Conta quitada. Saldo em aberto: ${money.format(0)}*');
+  if (open.isNotEmpty) {
+    buffer.writeln('Próximo vencimento: ${dates.format(open.first.due)}');
+  }
+  if (balance > 0 && store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Segue Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('— ${store.shopName.trim()}');
+  }
+  return buffer.toString().trim();
+}'''
+_s140, _n140 = re.subn(
+    r"String _statementText\(AppStore store, Customer customer\) \{.*?\n\}\n\nString _receiptText",
+    lambda _m: _report140 + "\n\nString _receiptText",
+    s,
+    count=1,
+    flags=re.DOTALL,
+)
+if _n140 != 1:
+    raise SystemExit("Extrato do cliente não localizado (1.4.0).")
+s = _s140
+_rep140(
+    """            OutlinedButton.icon(
+              onPressed: () => _shareTextDialog(
+                  context, 'Extrato de ${customer.name}', _statementText(store, customer),
+                  phone: customer.phone),
+              icon: const Icon(Icons.receipt_long),
+              label: const Text('Extrato'),
+            ),""",
+    """            OutlinedButton.icon(
+              onPressed: () => _shareTextDialog(
+                  context, 'Relatório de ${customer.name}',
+                  _statementText(store, customer),
+                  phone: customer.phone),
+              icon: const Icon(Icons.send_outlined),
+              label: const Text('Enviar relatório'),
+            ),""",
+    "botão Enviar relatório",
+)
+
+# --- 2d. Primeira cobrança sem nome/Pix: pede os dois uma vez, editáveis.
+_ask140 = r'''/// Na primeira cobrança, se faltar nome do estabelecimento ou chave
+/// Pix, pede os dois ali mesmo, editáveis. Retorna os valores para
+/// salvar, ou null se a pessoa cancelar a cobrança. "Enviar assim
+/// mesmo" mantém o que já estava salvo e não pergunta de novo.
+Future<({String shop, String pix})?> _askShopAndPix(
+    BuildContext context, AppStore store) async {
+  final shopController = TextEditingController(text: store.shopName);
+  final pixController = TextEditingController(text: store.pixKey);
+  final result = await showDialog<({String shop, String pix})>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: const Text('Quem está cobrando?'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Coloque o nome do seu estabelecimento e a sua '
+                  'chave Pix. Eles entram na mensagem de cobrança, para '
+                  'o cliente saber quem está cobrando e pagar você. '
+                  'Fica salvo para as próximas cobranças.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: shopController,
+                autofocus: true,
+                decoration: InputDecoration(
+                  labelText: 'Nome do estabelecimento',
+                  hintText: 'Ex.: Mercadinho do Zé',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: pixController,
+                onChanged: (_) => set(() {}),
+                decoration: InputDecoration(
+                  labelText: 'Minha chave Pix',
+                  hintText: 'CPF, CNPJ, telefone, e-mail ou chave aleatória',
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+              if (_pixKeyLooksIncomplete(pixController.text))
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                      'Confira a chave: ela parece incompleta. '
+                      'Você pode salvar mesmo assim.',
+                      style: TextStyle(color: Colors.deepOrange)),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          TextButton(
+              onPressed: () => Navigator.pop(
+                  ctx, (shop: store.shopName, pix: store.pixKey)),
+              child: const Text('Enviar assim mesmo')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, (
+                    shop: shopController.text.trim(),
+                    pix: pixController.text.trim()
+                  )),
+              child: const Text('Salvar e cobrar')),
+        ],
+      ),
+    ),
+  );
+  shopController.dispose();
+  pixController.dispose();
+  return result;
+}
+
+'''
+_s140, _n140 = re.subn(
+    r"/// Pede a chave Pix na hora da cobrança.*?^Future<void> _chargeCustomer",
+    lambda _m: _ask140 + "Future<void> _chargeCustomer",
+    s,
+    count=1,
+    flags=re.DOTALL | re.MULTILINE,
+)
+if _n140 != 1:
+    raise SystemExit("Diálogo da chave Pix não localizado (1.4.0).")
+s = _s140
+_rep140(
+    """  if (store.pixKey.trim().isEmpty) {
+    final key = await _askPixKey(context, store);
+    if (key == null || !context.mounted) return;
+    if (key.isNotEmpty) {
+      store.pixKey = key;
+      await store.save();
+      if (!context.mounted) return;
+    }
+  }""",
+    """  if (!store.chargeSetupAsked &&
+      (store.shopName.trim().isEmpty || store.pixKey.trim().isEmpty)) {
+    final setup = await _askShopAndPix(context, store);
+    if (setup == null || !context.mounted) return;
+    store.shopName = setup.shop;
+    store.pixKey = setup.pix;
+    store.chargeSetupAsked = true;
+    await store.save();
+    if (!context.mounted) return;
+  }""",
+    "cobrança pede nome e Pix uma vez",
+)
+
+# Versão 1.4.0 sincronizada (pubspec + rótulo exibido no app/Sobre).
+if "'1.3.1'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.4.0).")
+s = s.replace("'1.3.1'", "'1.4.0'")
+_pubspec_140 = Path("pubspec.yaml")
+_p140 = _pubspec_140.read_text()
+if "version: 1.3.1+16" not in _p140:
+    raise SystemExit("Versão do pubspec não localizada (1.4.0).")
+_pubspec_140.write_text(_p140.replace("version: 1.3.1+16", "version: 1.4.0+17", 1))
+
+main.write_text(s)
+print("Versão 1.4.0: exclusão, estabelecimento/Pix, resumo na Início, "
+      "relatório do cliente e cards clicáveis aplicados.")
