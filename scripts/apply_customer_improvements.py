@@ -6692,3 +6692,638 @@ _pubspec_151.write_text(_p151.replace("version: 1.5.0+20", "version: 1.5.1+21", 
 
 main.write_text(s)
 print("Versão 1.5.1: relatório do cliente limpo, uma informação por linha.")
+
+# --- 1.6.0: pacote aprovado pelo Adriano em 2026-12-26.
+# 1) Relatório de cobrança agrupado por dia (data uma vez só).
+# 2) Mensagem da venda do dia ao registrar um fiado novo.
+# 3) Relatório completo (comprou/pagou/falta) ao registrar pagamento.
+# 4) Quantidade comprada + valor de cada um no fiado, total calculado.
+# Campos novos (quantity/unitPrice) são opcionais no JSON: registros
+# antigos sem eles carregam e se comportam como antes.
+s = main.read_text()
+
+def _rep160(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.6.0): {label}")
+    s = s.replace(old, new, 1)
+
+def _sub160(pattern, new, label):
+    global s
+    s, _n = re.subn(pattern, lambda _m: new, s, count=1, flags=re.S)
+    if _n != 1:
+        raise SystemExit(f"Trecho não localizado (1.6.0): {label}")
+
+# Modelo: quantidade e valor unitário opcionais, com fallback no JSON.
+_rep160(
+    """class Debt {
+  Debt({required this.id, required this.customerId, required this.description,
+    required this.amount, required this.due, this.paid = 0, this.purchaseDate});
+  final String id;
+  final String customerId;
+  String description;
+  double amount;
+  DateTime due;
+  double paid;
+  DateTime? purchaseDate;""",
+    """class Debt {
+  Debt({required this.id, required this.customerId, required this.description,
+    required this.amount, required this.due, this.paid = 0, this.purchaseDate,
+    this.quantity, this.unitPrice});
+  final String id;
+  final String customerId;
+  String description;
+  double amount;
+  DateTime due;
+  double paid;
+  DateTime? purchaseDate;
+  double? quantity;
+  double? unitPrice;""",
+    "modelo Debt",
+)
+_rep160(
+    """  Map<String, dynamic> toJson() => {'id': id, 'customerId': customerId,
+    'description': description, 'amount': amount, 'due': due.toIso8601String(), 'paid': paid,
+    'purchaseDate': purchaseDate?.toIso8601String(),
+    'payments': payments.map((p) => p.toJson()).toList()};
+  factory Debt.fromJson(Map<String, dynamic> j) => Debt(
+    id: j['id'], customerId: j['customerId'], description: j['description'],
+    amount: (j['amount'] as num).toDouble(), due: DateTime.parse(j['due']),
+    paid: (j['paid'] as num?)?.toDouble() ?? 0,
+    purchaseDate: j['purchaseDate'] == null ? null : DateTime.tryParse(j['purchaseDate'].toString()))""",
+    """  Map<String, dynamic> toJson() => {'id': id, 'customerId': customerId,
+    'description': description, 'amount': amount, 'due': due.toIso8601String(), 'paid': paid,
+    'purchaseDate': purchaseDate?.toIso8601String(),
+    'quantity': quantity, 'unitPrice': unitPrice,
+    'payments': payments.map((p) => p.toJson()).toList()};
+  factory Debt.fromJson(Map<String, dynamic> j) => Debt(
+    id: j['id'], customerId: j['customerId'], description: j['description'],
+    amount: (j['amount'] as num).toDouble(), due: DateTime.parse(j['due']),
+    paid: (j['paid'] as num?)?.toDouble() ?? 0,
+    purchaseDate: j['purchaseDate'] == null ? null : DateTime.tryParse(j['purchaseDate'].toString()),
+    quantity: (j['quantity'] as num?)?.toDouble(),
+    unitPrice: (j['unitPrice'] as num?)?.toDouble())""",
+    "JSON do Debt",
+)
+
+# Store: addDebt devolve o registro criado (para a mensagem da venda do
+# dia) e aceita quantidade/valor unitário; updateDebt também.
+_rep160(
+    """  void addDebt(String customerId, String description, double amount, DateTime due,
+      {DateTime? purchaseDate}) {
+    debts.add(Debt(id: DateTime.now().microsecondsSinceEpoch.toString(),
+      customerId: customerId, description: description, amount: amount, due: due,
+      purchaseDate: purchaseDate ?? DateTime.now()));
+    save();
+  }""",
+    """  Debt addDebt(String customerId, String description, double amount, DateTime due,
+      {DateTime? purchaseDate, double? quantity, double? unitPrice}) {
+    final debt = Debt(id: DateTime.now().microsecondsSinceEpoch.toString(),
+      customerId: customerId, description: description, amount: amount, due: due,
+      purchaseDate: purchaseDate ?? DateTime.now(),
+      quantity: quantity, unitPrice: unitPrice);
+    debts.add(debt);
+    save();
+    return debt;
+  }""",
+    "addDebt",
+)
+_rep160(
+    """  void updateDebt(Debt debt, {required String description, required double amount,
+      required DateTime due, DateTime? purchaseDate}) {
+    debt.description = description;
+    debt.amount = amount < debt.paid ? debt.paid : amount;
+    debt.due = due;
+    debt.purchaseDate = purchaseDate;
+    save();
+  }""",
+    """  void updateDebt(Debt debt, {required String description, required double amount,
+      required DateTime due, DateTime? purchaseDate,
+      double? quantity, double? unitPrice}) {
+    debt.description = description;
+    debt.amount = amount < debt.paid ? debt.paid : amount;
+    debt.due = due;
+    debt.purchaseDate = purchaseDate;
+    debt.quantity = quantity;
+    debt.unitPrice = unitPrice;
+    save();
+  }""",
+    "updateDebt",
+)
+
+# Textos: relatório agrupado por dia, venda do dia e relatório completo.
+_texts160 = r'''String _fmtQuantity(double q) {
+  if (q == q.roundToDouble()) return q.toInt().toString();
+  return q
+      .toStringAsFixed(2)
+      .replaceAll(RegExp(r'0+$'), '')
+      .replaceAll(RegExp(r'\.$'), '')
+      .replaceAll('.', ',');
+}
+
+/// Linhas de uma compra: com quantidade, "• 2 x sabão — R$ 28,00";
+/// descrição antiga com itens separados por vírgula+espaço quebra em
+/// linhas, sem partir valores como "14,00".
+List<String> _debtItemLines(Debt d, double value) {
+  if (d.quantity != null && d.unitPrice != null) {
+    final desc = d.description.trim().isEmpty ? 'Compra' : d.description.trim();
+    return ['• ${_fmtQuantity(d.quantity!)} x $desc — ${money.format(value)}'];
+  }
+  final items = d.description
+      .split(', ')
+      .map((item) => item.trim())
+      .where((item) => item.isNotEmpty)
+      .toList();
+  if (items.isEmpty) return ['• Compra — ${money.format(value)}'];
+  if (items.length == 1) return ['• ${items.first} — ${money.format(value)}'];
+  return [...items.map((item) => '• $item'), 'Valor: ${money.format(value)}'];
+}
+
+/// Compras agrupadas por dia: a data aparece uma vez só por dia.
+void _writeGroupedPurchases(
+    StringBuffer buffer, List<Debt> debts, double Function(Debt) valueOf) {
+  String? lastDay;
+  for (final d in debts) {
+    final day = dates.format(d.purchaseDate ?? d.due);
+    if (day != lastDay) {
+      buffer.writeln('');
+      buffer.writeln(day);
+      lastDay = day;
+    }
+    for (final line in _debtItemLines(d, valueOf(d))) {
+      buffer.writeln(line);
+    }
+  }
+}
+
+void _writeTextHeader(StringBuffer buffer, AppStore store, Customer customer) {
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('*${store.shopName.trim()}*');
+  }
+  buffer.writeln('Cliente: ${customer.name}');
+}
+
+/// Relatório de cobrança: só compras em aberto, agrupadas por dia.
+String _statementText(AppStore store, Customer customer) {
+  final open = store.debts
+      .where((d) => d.customerId == customer.id && d.balance > 0)
+      .toList()
+    ..sort((a, b) =>
+        (a.purchaseDate ?? a.due).compareTo(b.purchaseDate ?? b.due));
+  final balance = _customerBalance(store, customer.id);
+  final buffer = StringBuffer();
+  _writeTextHeader(buffer, store, customer);
+  if (open.isEmpty || balance <= 0) {
+    buffer
+      ..writeln('')
+      ..writeln('Conta quitada. Não há saldo em aberto.');
+    return buffer.toString().trim();
+  }
+  _writeGroupedPurchases(buffer, open, (d) => d.balance);
+  buffer
+    ..writeln('')
+    ..writeln('*Total: ${money.format(balance)}*');
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  return buffer.toString().trim();
+}
+
+/// Mensagem da venda do dia: só a compra que acabou de ser lançada.
+String _saleText(AppStore store, Customer customer, Debt debt) {
+  final purchaseDate = debt.purchaseDate ?? DateTime.now();
+  final today = DateTime.now();
+  final isToday = purchaseDate.year == today.year &&
+      purchaseDate.month == today.month &&
+      purchaseDate.day == today.day;
+  final buffer = StringBuffer();
+  _writeTextHeader(buffer, store, customer);
+  buffer
+    ..writeln('')
+    ..writeln(isToday
+        ? 'Compra de hoje (${dates.format(purchaseDate)})'
+        : 'Compra em ${dates.format(purchaseDate)}');
+  for (final line in _debtItemLines(debt, debt.amount)) {
+    buffer.writeln(line);
+  }
+  buffer
+    ..writeln('')
+    ..writeln('Valor da compra: ${money.format(debt.amount)}')
+    ..writeln(
+        'Total em aberto: ${money.format(_customerBalance(store, customer.id))}');
+  return buffer.toString().trim();
+}
+
+/// Relatório completo para enviar ao registrar um pagamento: o que
+/// comprou (agrupado por dia), o que pagou e quanto ainda falta.
+String _fullStatementText(AppStore store, Customer customer,
+    {double? justPaid, DateTime? paidDate}) {
+  final debts = store.debts.where((d) => d.customerId == customer.id).toList()
+    ..sort((a, b) =>
+        (a.purchaseDate ?? a.due).compareTo(b.purchaseDate ?? b.due));
+  final payments = <({DateTime date, double amount})>[];
+  var undatedPayments = 0.0;
+  for (final d in debts) {
+    final recorded = d.payments.fold(0.0, (s, p) => s + p.amount);
+    if (d.paid - recorded > 0.005) undatedPayments += d.paid - recorded;
+    for (final p in d.payments) {
+      payments.add((date: p.date, amount: p.amount));
+    }
+  }
+  payments.sort((a, b) => a.date.compareTo(b.date));
+  final totalBought = debts.fold(0.0, (s, d) => s + d.amount);
+  final totalPaid = debts.fold(0.0, (s, d) => s + d.paid);
+  final balance = _customerBalance(store, customer.id);
+  final buffer = StringBuffer();
+  _writeTextHeader(buffer, store, customer);
+  if (justPaid != null && justPaid > 0) {
+    buffer
+      ..writeln('')
+      ..writeln('Pagamento registrado: ${money.format(justPaid)}'
+          '${paidDate == null ? '' : ' em ${dates.format(paidDate)}'}');
+  }
+  buffer
+    ..writeln('')
+    ..writeln('*O que comprou*');
+  if (debts.isEmpty) {
+    buffer
+      ..writeln('')
+      ..writeln('Nenhuma compra lançada.');
+  } else {
+    _writeGroupedPurchases(buffer, debts, (d) => d.amount);
+  }
+  buffer
+    ..writeln('')
+    ..writeln('Total comprado: ${money.format(totalBought)}')
+    ..writeln('')
+    ..writeln('*O que pagou*');
+  if (payments.isEmpty && undatedPayments <= 0.005) {
+    buffer.writeln('Nenhum pagamento registrado.');
+  }
+  for (final p in payments) {
+    buffer.writeln('• ${dates.format(p.date)} — ${money.format(p.amount)}');
+  }
+  if (undatedPayments > 0.005) {
+    buffer.writeln(
+        '• Pagamentos anteriores: ${money.format(undatedPayments)}');
+  }
+  buffer
+    ..writeln('Total pago: ${money.format(totalPaid)}')
+    ..writeln('')
+    ..writeln(balance > 0
+        ? '*Ainda falta: ${money.format(balance)}*'
+        : '*Conta quitada. Não há saldo em aberto.*');
+  if (balance > 0 && store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  return buffer.toString().trim();
+}'''
+_sub160(
+    r"String _statementText\(AppStore store, Customer customer\) \{.*?\n\}\n\nString _receiptText",
+    _texts160 + "\n\nString _receiptText",
+    "textos do relatório/venda/completo",
+)
+
+# Ao pagar, oferece o relatório completo (WhatsApp/Copiar/Fechar).
+_rep160(
+    """  await _showReceiptDialog(context, customer,
+      _receiptText(store, customer, debt, applied, date: payment.date));""",
+    """  await _shareTextDialog(context, 'Pagamento registrado',
+      _fullStatementText(store, customer,
+          justPaid: applied, paidDate: payment.date),
+      phone: customer.phone);""",
+    "relatório completo no pagamento da compra",
+)
+_rep160(
+    """  await _showReceiptDialog(context, customer,
+      _customerReceiptText(store, customer, totalApplied, payment.date, parts));""",
+    """  await _shareTextDialog(context, 'Pagamento registrado',
+      _fullStatementText(store, customer,
+          justPaid: totalApplied, paidDate: payment.date),
+      phone: customer.phone);""",
+    "relatório completo no pagamento do cliente",
+)
+
+# Novo fiado: quantidade + valor de cada um, total calculado, e ao
+# salvar oferece enviar a mensagem da venda do dia ao cliente.
+_add_debt_160 = r'''Future<void> _addDebt(BuildContext context, AppStore store, {String? initialCustomerId}) async {
+  if (store.customers.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cadastre um cliente primeiro ou escolha um contato.')));
+  }
+  final description = TextEditingController(text: 'Compra');
+  final quantity = TextEditingController(text: '1');
+  final unitPrice = TextEditingController();
+  String? customer = store.customers.any((c) => c.id == initialCustomerId)
+      ? initialCustomerId
+      : (store.customers.isEmpty ? null : store.customers.first.id);
+  final today = DateTime.now();
+  DateTime purchaseDate = DateTime(today.year, today.month, today.day);
+  DateTime due = DateTime.now().add(const Duration(days: 7));
+
+  Future<void> chooseDebtContact(BuildContext dialogContext, StateSetter setDialog) async {
+    try {
+      // Ver chooseContact: sem pedir READ_CONTACTS em runtime, o plugin
+      // consulta a agenda sem permissão e o Android mata o app.
+      final granted = await FlutterContacts.requestPermission(readonly: true);
+      if (!dialogContext.mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Permissão de contatos negada. Para buscar na agenda, permita o acesso aos contatos ou cadastre o cliente manualmente.')));
+        return;
+      }
+      final Contact? selected = await FlutterContacts.openExternalPick();
+      if (!dialogContext.mounted || selected == null) return;
+      var contact = selected;
+      if (contact.phones.isEmpty) {
+        final full = await FlutterContacts.getContact(contact.id, withProperties: true);
+        if (!dialogContext.mounted) return;
+        if (full != null) contact = full;
+      }
+      if (contact.phones.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esse contato não tem telefone cadastrado.')));
+        return;
+      }
+      String normalize(String value) => value.replaceAll(RegExp(r'[^0-9]'), '');
+      final phone = contact.phones.first.number;
+      final normalizedPhone = normalize(phone);
+      var existing = store.customers.where((c) =>
+        normalizedPhone.isNotEmpty && normalize(c.phone) == normalizedPhone).toList();
+      if (existing.isNotEmpty) {
+        setDialog(() => customer = existing.first.id);
+      } else {
+        store.addCustomer(contact.displayName, phone);
+        if (store.customers.isNotEmpty) setDialog(() => customer = store.customers.last.id);
+      }
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível abrir os contatos: $error')));
+    }
+  }
+
+  double? totalOf() {
+    final qty = _parseMoneyInput(quantity.text);
+    final unit = _parseMoneyInput(unitPrice.text);
+    if (qty == null || unit == null || qty <= 0 || unit <= 0) return null;
+    return (qty * unit * 100).round() / 100;
+  }
+
+  String? formError;
+  final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+    final total = totalOf();
+    return AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    title: const Text('Novo fiado'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Cliente', style: TextStyle(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      DropdownButtonFormField<String>(
+        value: customer,
+        isExpanded: true,
+        hint: const Text('Escolha um cliente'),
+        decoration: const InputDecoration(
+          border: OutlineInputBorder(),
+          helperText: 'Toque para escolher quem comprou fiado'),
+        items: store.customers.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis))).toList(),
+        onChanged: (v) { if (v != null) set(() { customer = v; formError = null; }); }),
+      Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+        onPressed: () => chooseDebtContact(ctx, set),
+        icon: const Icon(Icons.contacts_outlined),
+        label: const Text('Buscar nos contatos do celular'),
+      )),
+      TextField(controller: description, decoration: const InputDecoration(labelText: 'Produto / descrição', hintText: 'Ex.: sabão')),
+      Row(children: [
+        Expanded(child: TextField(controller: quantity,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => set(() => formError = null),
+          decoration: const InputDecoration(labelText: 'Quantidade', hintText: 'Ex.: 2'))),
+        const SizedBox(width: 12),
+        Expanded(child: TextField(controller: unitPrice,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.done,
+          onChanged: (_) => set(() => formError = null),
+          decoration: const InputDecoration(labelText: 'Valor de cada um (R\$)', hintText: 'Ex.: 14,00', prefixText: 'R\$ '))),
+      ]),
+      const SizedBox(height: 8),
+      Text(total == null
+          ? 'Total da compra: informe a quantidade e o valor de cada um.'
+          : 'Total da compra: ${money.format(total)}',
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+      if (formError != null) Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(formError!, style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600))),
+      const SizedBox(height: 10),
+      Row(children: [const Text('Data da compra: '), TextButton(onPressed: () async {
+        final d = await showDatePicker(context: ctx, initialDate: purchaseDate,
+          firstDate: DateTime.now().subtract(const Duration(days: 3650)),
+          lastDate: DateTime.now());
+        if (d != null) set(() => purchaseDate = d);
+      }, child: Text(dates.format(purchaseDate)))]),
+      Row(children: [const Text('Vencimento: '), TextButton(onPressed: () async {
+        final d = await showDatePicker(context: ctx, initialDate: due,
+          firstDate: DateTime.now().subtract(const Duration(days: 365)),
+          lastDate: DateTime.now().add(const Duration(days: 3650)));
+        if (d != null) set(() => due = d);
+      }, child: Text(dates.format(due)))])
+    ])),
+    actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+      FilledButton(onPressed: () {
+        final qty = _parseMoneyInput(quantity.text);
+        final unit = _parseMoneyInput(unitPrice.text);
+        if (customer == null) {
+          set(() => formError = 'Escolha um cliente ou busque nos contatos do celular.');
+          return;
+        }
+        if (qty == null || qty <= 0) {
+          set(() => formError = 'Informe a quantidade comprada, por exemplo 2.');
+          return;
+        }
+        if (unit == null || unit <= 0) {
+          set(() => formError = 'Informe o valor de cada um, por exemplo 14,00.');
+          return;
+        }
+        Navigator.pop(ctx, true);
+      }, child: const Text('Salvar fiado'))]);
+  }));
+  final qty = _parseMoneyInput(quantity.text);
+  final unit = _parseMoneyInput(unitPrice.text);
+  final value = totalOf();
+  if (ok == true && customer != null && value != null && value > 0) {
+    final desc = description.text.trim().isEmpty ? 'Compra' : description.text.trim();
+    final debt = store.addDebt(customer!, desc, value, due,
+        purchaseDate: purchaseDate, quantity: qty, unitPrice: unit);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Fiado de ${money.format(value)} para ${store.customerName(customer!)} salvo.')));
+      final matches = store.customers.where((c) => c.id == customer);
+      if (matches.isNotEmpty) {
+        await _shareTextDialog(context, 'Venda do dia',
+            _saleText(store, matches.first, debt),
+            phone: matches.first.phone);
+      }
+    }
+  }
+  description.dispose();
+  quantity.dispose();
+  unitPrice.dispose();
+}'''
+_sub160(
+    r"Future<void> _addDebt\(BuildContext context, AppStore store, \{String\? initialCustomerId\}\) async \{.*?\n\}\n\nFuture<double\?> _amountDialog",
+    _add_debt_160 + "\n\nFuture<double?> _amountDialog",
+    "novo fiado com quantidade",
+)
+
+# Editar fiado: quantidade e valor de cada um opcionais; registros
+# antigos sem quantidade continuam editando só pelo total.
+_edit_debt_160 = r'''Future<void> _editDebt(BuildContext context, AppStore store, Debt debt) async {
+  final description = TextEditingController(text: debt.description);
+  final quantity = TextEditingController(
+      text: debt.quantity == null ? '' : _fmtQuantity(debt.quantity!));
+  final unitPrice = TextEditingController(
+      text: debt.unitPrice == null
+          ? ''
+          : debt.unitPrice!.toStringAsFixed(2).replaceAll('.', ','));
+  final amount = TextEditingController(
+      text: debt.amount.toStringAsFixed(2).replaceAll('.', ','));
+  DateTime? purchaseDate = debt.purchaseDate;
+  DateTime due = debt.due;
+  String? error;
+
+  DateTime clampDate(DateTime d, DateTime first, DateTime last) =>
+      d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
+
+  void syncTotal() {
+    final qty = _parseMoneyInput(quantity.text);
+    final unit = _parseMoneyInput(unitPrice.text);
+    if (qty != null && unit != null && qty > 0 && unit > 0) {
+      amount.text =
+          ((qty * unit * 100).round() / 100).toStringAsFixed(2).replaceAll('.', ',');
+    }
+  }
+
+  final ok = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, set) => AlertDialog(
+        title: const Text('Editar fiado'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: description,
+              decoration: const InputDecoration(labelText: 'Produto / descrição')),
+          Row(children: [
+            Expanded(child: TextField(controller: quantity,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => set(() { error = null; syncTotal(); }),
+              decoration: const InputDecoration(labelText: 'Quantidade', hintText: 'Ex.: 2'))),
+            const SizedBox(width: 12),
+            Expanded(child: TextField(controller: unitPrice,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => set(() { error = null; syncTotal(); }),
+              decoration: const InputDecoration(labelText: 'Valor de cada um (R\$)', hintText: 'Ex.: 14,00', prefixText: 'R\$ '))),
+          ]),
+          const SizedBox(height: 6),
+          const Align(alignment: Alignment.centerLeft, child: Text(
+            'Quantidade e valor de cada um calculam o total. '
+            'Deixe os dois em branco para informar só o total.',
+            style: TextStyle(color: Colors.black54, fontSize: 12))),
+          TextField(controller: amount,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              onChanged: (_) => set(() => error = null),
+              decoration: const InputDecoration(labelText: 'Valor total (R\$)')),
+          if (debt.paid > 0) ...[
+            const SizedBox(height: 6),
+            Align(alignment: Alignment.centerLeft, child: Text(
+              'Já pago neste fiado: ${money.format(debt.paid)}. '
+              'O total não pode ficar menor que isso.',
+              style: const TextStyle(color: Colors.black54, fontSize: 12))),
+          ],
+          const SizedBox(height: 10),
+          Row(children: [const Text('Data da compra: '), TextButton(onPressed: () async {
+            final first = DateTime.now().subtract(const Duration(days: 3650));
+            final last = DateTime.now();
+            final d = await showDatePicker(context: ctx,
+                initialDate: clampDate(purchaseDate ?? last, first, last),
+                firstDate: first, lastDate: last);
+            if (d != null) set(() => purchaseDate = d);
+          }, child: Text(purchaseDate == null ? 'Não informada' : dates.format(purchaseDate!)))]),
+          Row(children: [const Text('Vencimento: '), TextButton(onPressed: () async {
+            final first = DateTime.now().subtract(const Duration(days: 3650));
+            final last = DateTime.now().add(const Duration(days: 3650));
+            final d = await showDatePicker(context: ctx,
+                initialDate: clampDate(due, first, last),
+                firstDate: first, lastDate: last);
+            if (d != null) set(() => due = d);
+          }, child: Text(dates.format(due)))]),
+          if (error != null) ...[
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerLeft, child: Text(error!,
+                style: const TextStyle(color: Colors.red, fontSize: 13))),
+          ],
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            final qtyText = quantity.text.trim();
+            final unitText = unitPrice.text.trim();
+            final qty = _parseMoneyInput(quantity.text);
+            final unit = _parseMoneyInput(unitPrice.text);
+            final value = _parseMoneyInput(amount.text);
+            if ((qtyText.isEmpty) != (unitText.isEmpty)) {
+              set(() => error = 'Preencha a quantidade e o valor de cada um, '
+                  'ou deixe os dois em branco e informe só o total.');
+            } else if (qtyText.isNotEmpty && (qty == null || qty <= 0)) {
+              set(() => error = 'Informe uma quantidade maior que zero, por exemplo 2.');
+            } else if (unitText.isNotEmpty && (unit == null || unit <= 0)) {
+              set(() => error = 'Informe o valor de cada um maior que zero, por exemplo 14,00.');
+            } else if (value == null || value <= 0) {
+              set(() => error = 'Informe um valor total maior que zero.');
+            } else if (value < debt.paid - 0.005) {
+              set(() => error = 'Já foram pagos ${money.format(debt.paid)} neste fiado, '
+                  'então o total não pode ser menor que isso.');
+            } else {
+              Navigator.pop(ctx, true);
+            }
+          }, child: const Text('Salvar alterações')),
+        ],
+      )));
+  final value = _parseMoneyInput(amount.text);
+  if (ok == true && value != null && value > 0) {
+    final desc = description.text.trim();
+    final hasQuantity =
+        quantity.text.trim().isNotEmpty && unitPrice.text.trim().isNotEmpty;
+    store.updateDebt(debt,
+        description: desc.isEmpty ? 'Compra' : desc,
+        amount: value, due: due, purchaseDate: purchaseDate,
+        quantity: hasQuantity ? _parseMoneyInput(quantity.text) : null,
+        unitPrice: hasQuantity ? _parseMoneyInput(unitPrice.text) : null);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Fiado atualizado. Total: ${money.format(debt.amount)}.')));
+    }
+  }
+  description.dispose();
+  quantity.dispose();
+  unitPrice.dispose();
+  amount.dispose();
+}'''
+_sub160(
+    r"Future<void> _editDebt\(BuildContext context, AppStore store, Debt debt\) async \{.*?\n\}\n\nFuture<void> _editCustomer",
+    _edit_debt_160 + "\n\nFuture<void> _editCustomer",
+    "editar fiado com quantidade",
+)
+
+# Conferências finais e versão 1.6.0 sincronizada.
+for _needle160 in ("Compra de hoje", "Total em aberto", "O que comprou",
+                   "Ainda falta", "Quantidade", "Valor de cada um",
+                   "Total da compra", "'quantity': quantity"):
+    if _needle160 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.6.0): {_needle160}")
+if "'1.5.1'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.6.0).")
+s = s.replace("'1.5.1'", "'1.6.0'")
+_pubspec_160 = Path("pubspec.yaml")
+_p160 = _pubspec_160.read_text()
+if "version: 1.5.1+21" not in _p160:
+    raise SystemExit("Versão do pubspec não localizada (1.6.0).")
+_pubspec_160.write_text(_p160.replace("version: 1.5.1+21", "version: 1.6.0+22", 1))
+
+main.write_text(s)
+print("Versão 1.6.0: relatório por dia, venda do dia, relatório completo "
+      "ao pagar e quantidade no fiado.")
