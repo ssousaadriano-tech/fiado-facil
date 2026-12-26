@@ -5751,3 +5751,243 @@ _pubspec_140.write_text(_p140.replace("version: 1.3.1+16", "version: 1.4.0+17", 
 main.write_text(s)
 print("Versão 1.4.0: exclusão, estabelecimento/Pix, resumo na Início, "
       "relatório do cliente e cards clicáveis aplicados.")
+
+# ---------------------------------------------------------------------------
+# Versão 1.4.1: topo da Início vira dashboard verde com ícones, a pedido
+# do Adriano ("Esse resumo financeiro pode ser onde esta essa tela verde?
+# Tipo um dashboard com ícones"). O painel verde de Contas a receber ganha
+# uma grade clicável com Vencidos, Perto de vencer, Já recebido, Clientes,
+# Vendas lançadas (fiados) e Pagamentos recebidos; os cards soltos e o
+# card "Resumo financeiro" de baixo saem para não duplicar. Aviso de
+# backup, Para cobrar e Acesso rápido continuam.
+# ---------------------------------------------------------------------------
+
+def _rep141(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.4.1): {label}")
+    s = s.replace(old, new, 1)
+
+# --- Painel verde vira dashboard: total em destaque + grade com ícones.
+_rep141(
+    """      InkWell(
+        borderRadius: BorderRadius.circular(22),
+        onTap: () => onOpenCustomers('todos'),
+        child: Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF087B39), Color(0xFF20B85A)]),
+        borderRadius: BorderRadius.circular(22)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('CONTAS A RECEBER', style: TextStyle(color: Colors.white70, letterSpacing: 1)),
+          const SizedBox(height: 8),
+          Text(money.format(store.totalReceivable), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          Text('${store.debts.length} lançamentos • ${store.customers.length} clientes',
+            style: const TextStyle(color: Colors.white)),
+        ]))),""",
+    """      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF087B39), Color(0xFF20B85A)]),
+        borderRadius: BorderRadius.circular(22)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onOpenCustomers('todos'),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Row(children: [
+                Icon(Icons.account_balance_wallet_outlined,
+                    color: Colors.white70, size: 18),
+                SizedBox(width: 6),
+                Text('CONTAS A RECEBER',
+                    style: TextStyle(color: Colors.white70, letterSpacing: 1)),
+              ]),
+              const SizedBox(height: 8),
+              Text(money.format(store.totalReceivable),
+                  style: const TextStyle(color: Colors.white, fontSize: 32,
+                      fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              Text('${store.debts.length} lançamentos • '
+                  '${store.customers.length} clientes',
+                  style: const TextStyle(color: Colors.white)),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          Row(children: [
+            Expanded(child: _dashItem('Vencidos', money.format(store.overdue),
+                Icons.warning_amber,
+                onTap: () => onOpenCustomers('atrasados'))),
+            const SizedBox(width: 10),
+            Expanded(child: _dashItem('Perto de vencer',
+                money.format(store.nearDue), Icons.event,
+                onTap: () => onOpenCustomers('perto'))),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: _dashItem('Já recebido',
+                money.format(store.received), Icons.check_circle_outline,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => PaymentsPage(store: store))))),
+            const SizedBox(width: 10),
+            Expanded(child: _dashItem('Clientes',
+                store.customers.length.toString(), Icons.people_outline,
+                onTap: () => onOpenCustomers('todos'))),
+          ]),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: _dashItem('Vendas lançadas (fiados)',
+                money.format(
+                    store.debts.fold(0.0, (sum, d) => sum + d.amount)),
+                Icons.receipt_long_outlined,
+                onTap: () => onOpenCustomers('todos'))),
+            const SizedBox(width: 10),
+            Expanded(child: _dashItem('Pagamentos recebidos',
+                money.format(store.received), Icons.payments_outlined,
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => PaymentsPage(store: store))))),
+          ]),
+        ])),""",
+    "dashboard verde no topo da Início",
+)
+
+# --- Cards soltos e Resumo financeiro de baixo saem (subiram para o
+# dashboard); Acesso rápido continua logo depois do Para cobrar.
+_rep141(
+    """      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(child: _metric('Vencidos', store.overdue, Colors.red,
+            Icons.warning_amber,
+            onTap: () => onOpenCustomers('atrasados'))),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Perto de vencer', store.nearDue,
+            Colors.orange, Icons.event,
+            onTap: () => onOpenCustomers('perto'))),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(child: _metric('Já recebido', store.received, Colors.green,
+            Icons.check_circle_outline,
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => PaymentsPage(store: store))))),
+        const SizedBox(width: 10),
+        Expanded(child: _metric('Clientes',
+            store.customers.length.toDouble(), Colors.blue,
+            Icons.people_outline,
+            numeric: false, onTap: () => onOpenCustomers('todos'))),
+      ]),
+      const SizedBox(height: 22),
+      const Text('Resumo financeiro',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 10),
+      Card(color: Colors.white, child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(children: [
+          _dreRow('Vendas lançadas (fiados)',
+              store.debts.fold(0.0, (s, d) => s + d.amount)),
+          _dreRow('Pagamentos recebidos', store.received),
+          _dreRow('Contas ainda a receber', store.totalReceivable),
+          _dreRow('Valores vencidos', store.overdue),
+        ]),
+      )),
+      const SizedBox(height: 8),
+      const Text(
+          'Esta é uma visão inicial de contas a receber, não uma DRE contábil completa.',
+          style: TextStyle(fontSize: 12, color: Colors.black54)),
+      const SizedBox(height: 22),""",
+    "      const SizedBox(height: 22),",
+    "remove cards e resumo duplicados",
+)
+
+# --- O card de métrica branco vira o item do dashboard verde.
+_rep141(
+    """Widget _metric(String label, double value, Color color, IconData icon,
+        {bool numeric = true, VoidCallback? onTap}) =>
+    Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.black12)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, color: color),
+              const Spacer(),
+              if (onTap != null)
+                const Icon(Icons.chevron_right,
+                    size: 18, color: Colors.black38),
+            ]),
+            const SizedBox(height: 8),
+            Text(numeric ? money.format(value) : value.toInt().toString(),
+                style: const TextStyle(
+                    fontSize: 19, fontWeight: FontWeight.bold)),
+            Text(label,
+                style: const TextStyle(color: Colors.black54, fontSize: 12)),
+          ]),
+        ),
+      ),
+    );""",
+    """/// Item do dashboard verde da Início: ícone, valor e rótulo sobre o
+/// verde, sempre clicável para a lista correspondente.
+Widget _dashItem(String label, String value, IconData icon,
+        {required VoidCallback onTap}) =>
+    Material(
+      color: Colors.white.withOpacity(.16),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Icon(icon, color: Colors.white, size: 20),
+              const Spacer(),
+              const Icon(Icons.chevron_right,
+                  size: 18, color: Colors.white70),
+            ]),
+            const SizedBox(height: 8),
+            Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 17,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 2),
+            Text(label,
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ]),
+        ),
+      ),
+    );""",
+    "item do dashboard verde",
+)
+
+# --- Linha do antigo resumo financeiro não é mais usada.
+_rep141(
+    """Widget _dreRow(String label, double value) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: 7),
+  child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+    Text(label), Text(money.format(value), style: const TextStyle(fontWeight: FontWeight.w600))
+  ]));
+
+
+""",
+    "",
+    "remove linha do resumo antigo",
+)
+
+# Versão 1.4.1 sincronizada (pubspec + rótulo exibido no app/Sobre).
+if "'1.4.0'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.4.1).")
+s = s.replace("'1.4.0'", "'1.4.1'")
+_pubspec_141 = Path("pubspec.yaml")
+_p141 = _pubspec_141.read_text()
+if "version: 1.4.0+17" not in _p141:
+    raise SystemExit("Versão do pubspec não localizada (1.4.1).")
+_pubspec_141.write_text(_p141.replace("version: 1.4.0+17", "version: 1.4.1+18", 1))
+
+main.write_text(s)
+print("Versão 1.4.1: dashboard verde com ícones na Início aplicado.")
