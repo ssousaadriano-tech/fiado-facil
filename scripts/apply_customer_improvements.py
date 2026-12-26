@@ -7327,3 +7327,123 @@ _pubspec_160.write_text(_p160.replace("version: 1.5.1+21", "version: 1.6.0+22", 
 main.write_text(s)
 print("Versão 1.6.0: relatório por dia, venda do dia, relatório completo "
       "ao pagar e quantidade no fiado.")
+
+
+# --- 1.6.1: correção do cálculo da quantidade (relato do Adriano:
+# 2 kiboa a R$ 10,00 ficava R$ 10,00 em vez de R$ 20,00). A conta
+# quantidade x valor já existia, mas o campo Quantidade vinha
+# preenchido com "1" e passava despercebido. Agora a quantidade
+# começa vazia e é obrigatória, tocar nos campos seleciona o
+# conteúdo para substituir, o total mostra a conta feita
+# ("2 x R$ 10,00 = R$ 20,00") e a edição recalcula o valor salvo
+# a partir de quantidade x valor de cada um.
+s = main.read_text()
+
+def _rep161(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.6.1): {label}")
+    s = s.replace(old, new, 1)
+
+# Novo fiado: quantidade começa vazia (obrigatória), não mais "1".
+_rep161(
+    "  final quantity = TextEditingController(text: '1');",
+    "  final quantity = TextEditingController();",
+    "quantidade vazia no novo fiado",
+)
+
+# Novo fiado: tocar em quantidade/valor seleciona o conteúdo.
+_rep161(
+    """        Expanded(child: TextField(controller: quantity,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    """        Expanded(child: TextField(controller: quantity,
+          onTap: () => quantity.selection = TextSelection(
+              baseOffset: 0, extentOffset: quantity.text.length),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    "selecionar quantidade no novo fiado",
+)
+_rep161(
+    """        Expanded(child: TextField(controller: unitPrice,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    """        Expanded(child: TextField(controller: unitPrice,
+          onTap: () => unitPrice.selection = TextSelection(
+              baseOffset: 0, extentOffset: unitPrice.text.length),
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    "selecionar valor no novo fiado",
+)
+
+# Novo fiado: total mostra a conta, para conferir antes de salvar.
+_rep161(
+    """      Text(total == null
+          ? 'Total da compra: informe a quantidade e o valor de cada um.'
+          : 'Total da compra: ${money.format(total)}',""",
+    """      Text(total == null
+          ? 'Total da compra: informe a quantidade e o valor de cada um.'
+          : 'Total da compra: '
+              '${_fmtQuantity(_parseMoneyInput(quantity.text)!)} x '
+              '${money.format(_parseMoneyInput(unitPrice.text)!)} = '
+              '${money.format(total)}',""",
+    "total com a conta no novo fiado",
+)
+
+# Editar fiado: tocar em quantidade/valor seleciona o conteúdo.
+_rep161(
+    """            Expanded(child: TextField(controller: quantity,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    """            Expanded(child: TextField(controller: quantity,
+              onTap: () => quantity.selection = TextSelection(
+                  baseOffset: 0, extentOffset: quantity.text.length),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    "selecionar quantidade na edição",
+)
+_rep161(
+    """            Expanded(child: TextField(controller: unitPrice,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    """            Expanded(child: TextField(controller: unitPrice,
+              onTap: () => unitPrice.selection = TextSelection(
+                  baseOffset: 0, extentOffset: unitPrice.text.length),
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),""",
+    "selecionar valor na edição",
+)
+
+# Editar fiado: com quantidade e valor preenchidos, o valor salvo é
+# sempre quantidade x valor de cada um, mesmo se o campo de total
+# tiver sido mexido depois.
+_rep161(
+    """  final value = _parseMoneyInput(amount.text);
+  if (ok == true && value != null && value > 0) {
+    final desc = description.text.trim();
+    final hasQuantity =
+        quantity.text.trim().isNotEmpty && unitPrice.text.trim().isNotEmpty;""",
+    """  final hasQuantity =
+      quantity.text.trim().isNotEmpty && unitPrice.text.trim().isNotEmpty;
+  final qtyValue = _parseMoneyInput(quantity.text);
+  final unitValue = _parseMoneyInput(unitPrice.text);
+  final value = hasQuantity && qtyValue != null && unitValue != null
+      ? (qtyValue * unitValue * 100).round() / 100
+      : _parseMoneyInput(amount.text);
+  if (ok == true && value != null && value > 0) {
+    final desc = description.text.trim();""",
+    "total recalculado ao salvar a edição",
+)
+
+# Conferências finais e versão 1.6.1 sincronizada.
+for _needle161 in ("final quantity = TextEditingController();",
+                   "Total da compra: '",
+                   "qtyValue * unitValue"):
+    if _needle161 not in s:
+        raise SystemExit(f"Correção não localizada (1.6.1): {_needle161}")
+if "TextEditingController(text: '1')" in s:
+    raise SystemExit("Quantidade ainda pré-preenchida (1.6.1).")
+if "'1.6.0'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.6.1).")
+s = s.replace("'1.6.0'", "'1.6.1'")
+_pubspec_161 = Path("pubspec.yaml")
+_p161 = _pubspec_161.read_text()
+if "version: 1.6.0+22" not in _p161:
+    raise SystemExit("Versão do pubspec não localizada (1.6.1).")
+_pubspec_161.write_text(_p161.replace("version: 1.6.0+22", "version: 1.6.1+23", 1))
+
+main.write_text(s)
+print("Versão 1.6.1: quantidade obrigatória e total multiplicando "
+      "(2 x R$ 10,00 = R$ 20,00).")
