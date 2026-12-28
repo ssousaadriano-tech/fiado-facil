@@ -7714,3 +7714,1592 @@ _pubspec_162.write_text(_p162.replace("version: 1.6.1+23", "version: 1.6.2+24", 
 main.write_text(s)
 print("Versão 1.6.2: mensagem da compra do dia óbvia, completa e "
       "reenviável pelo detalhe do cliente.")
+
+
+# --- 1.7.0: novo visual moderno do app inteiro.
+# Só apresentação: nenhum dado, formato de armazenamento ou fluxo muda.
+# Identidade verde consistente, fundo claro esverdeado, cards brancos
+# com borda suave, cantos arredondados e sombra leve, campos com borda
+# e foco verde, botões grandes, pílulas de status, avatar com inicial
+# e estados vazios amigáveis. Todas as ações existentes continuam nos
+# mesmos lugares.
+def _rep170(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.7.0): {label}")
+    s = s.replace(old, new, 1)
+
+
+def _rep_all170(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.7.0): {label}")
+    s = s.replace(old, new)
+
+
+# Componentes visuais compartilhados: cores da marca, pílula de status,
+# avatar com a inicial do cliente, ícone em círculo suave e estado vazio.
+_rep170(
+    """Widget _statusSquare(Color color) => Container(
+      width: 10,
+      height: 10,
+      decoration: BoxDecoration(
+          color: color, borderRadius: BorderRadius.circular(2)),
+    );""",
+    """Widget _statusSquare(Color color) => Container(
+      width: 10,
+      height: 10,
+      decoration: BoxDecoration(
+          color: color, borderRadius: BorderRadius.circular(2)),
+    );
+
+/// Cores da identidade do Fiado Livre (1.7.0).
+const Color _brandGreen = Color(0xFF0B7A3E);
+const Color _brandDark = Color(0xFF065F2E);
+const Color _brandLight = Color(0xFFE3F4E8);
+const Color _ink = Color(0xFF17251B);
+const Color _muted = Color(0xFF5F7263);
+const Color _line = Color(0xFFDCE8DC);
+
+/// Pílula de status legível: fundo suave na cor do status, ponto e texto.
+/// Sobre o verde do dashboard usa [onDark] para ficar branca translúcida.
+Widget _statusPill(String label, Color color, {bool onDark = false}) =>
+    Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: onDark ? Colors.white.withOpacity(.20) : color.withOpacity(.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+            color: onDark ? Colors.white38 : color.withOpacity(.35)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+              color: onDark ? Colors.white : color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 230),
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: onDark ? Colors.white : color)),
+        ),
+      ]),
+    );
+
+/// Avatar redondo com a inicial do nome, na cor do status do cliente.
+Widget _initialAvatar(String name, Color color, {double radius = 25}) {
+  final trimmed = name.trim();
+  final initial = trimmed.isEmpty ? '?' : trimmed[0].toUpperCase();
+  return CircleAvatar(
+    radius: radius,
+    backgroundColor: color.withOpacity(.14),
+    child: Text(initial,
+        style: TextStyle(
+            fontSize: radius * .8,
+            fontWeight: FontWeight.w800,
+            color: color)),
+  );
+}
+
+/// Ícone dentro de círculo suave, para listas e atalhos.
+Widget _softIconCircle(IconData icon, Color color, {double radius = 24}) =>
+    CircleAvatar(
+      radius: radius,
+      backgroundColor: color.withOpacity(.12),
+      child: Icon(icon, color: color, size: radius),
+    );
+
+/// Estado vazio amigável: ícone em círculo, título e orientação curta.
+Widget _emptyState(IconData icon, String title, String subtitle) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 36),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        _softIconCircle(icon, _brandGreen, radius: 34),
+        const SizedBox(height: 16),
+        Text(title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 18, fontWeight: FontWeight.w800, color: _ink)),
+        const SizedBox(height: 6),
+        Text(subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, color: _muted, height: 1.35)),
+      ]),
+    );""",
+    "componentes visuais compartilhados",
+)
+
+# Tema completo novo: substitui o ThemeData inteiro de uma vez.
+_theme170 = """    theme: ThemeData(
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: _brandGreen,
+        brightness: Brightness.light,
+      ).copyWith(
+        primary: _brandGreen,
+        onPrimary: Colors.white,
+        primaryContainer: _brandLight,
+        onPrimaryContainer: _brandDark,
+        secondary: const Color(0xFF00897B),
+        onSecondary: Colors.white,
+        surface: Colors.white,
+        onSurface: _ink,
+        surfaceContainerHighest: const Color(0xFFEAF3EC),
+        outline: _line,
+        error: _statusRed,
+      ),
+      useMaterial3: true,
+      scaffoldBackgroundColor: const Color(0xFFF2F7F2),
+      textTheme: const TextTheme(
+        titleLarge: TextStyle(
+            fontSize: 22, fontWeight: FontWeight.w800, color: _ink),
+        titleMedium: TextStyle(
+            fontSize: 17, fontWeight: FontWeight.w700, color: _ink),
+        bodyLarge: TextStyle(fontSize: 16, color: _ink, height: 1.35),
+        bodyMedium: TextStyle(fontSize: 14.5, color: _ink, height: 1.35),
+        bodySmall: TextStyle(fontSize: 12.5, color: _muted, height: 1.3),
+        labelLarge: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xFFF2F7F2),
+        foregroundColor: _ink,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        centerTitle: false,
+        titleTextStyle: TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.w800,
+            color: _ink,
+            letterSpacing: -0.5),
+        iconTheme: IconThemeData(color: _brandDark, size: 26),
+        actionsIconTheme: IconThemeData(color: _brandDark, size: 24),
+      ),
+      cardTheme: CardThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 1.5,
+        shadowColor: const Color(0xFF0B7A3E).withOpacity(.14),
+        margin: const EdgeInsets.only(bottom: 12),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: _line),
+        ),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        labelStyle: const TextStyle(color: _muted, fontWeight: FontWeight.w600),
+        hintStyle: const TextStyle(color: Color(0xFF93A696)),
+        prefixIconColor: _brandGreen,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: _line),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: _line),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: _brandGreen, width: 2),
+        ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: _statusRed),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(16),
+          borderSide: const BorderSide(color: _statusRed, width: 2),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: _brandGreen,
+          foregroundColor: Colors.white,
+          minimumSize: const Size(0, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16)),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: _brandDark,
+          minimumSize: const Size(0, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          side: const BorderSide(color: Color(0xFFB9D8C2)),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16)),
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: _brandDark,
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: Colors.white,
+        selectedColor: _brandLight,
+        checkmarkColor: _brandDark,
+        side: const BorderSide(color: _line),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999)),
+        labelStyle: const TextStyle(fontWeight: FontWeight.w600, color: _ink),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      ),
+      navigationBarTheme: NavigationBarThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        indicatorColor: _brandLight,
+        height: 74,
+        elevation: 4,
+        shadowColor: const Color(0xFF0B7A3E).withOpacity(.16),
+        iconTheme: WidgetStateProperty.resolveWith(
+          (states) => IconThemeData(
+            size: 26,
+            color: states.contains(WidgetState.selected)
+                ? _brandDark
+                : _muted,
+          ),
+        ),
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontSize: 13,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w800
+                : FontWeight.w600,
+            color: states.contains(WidgetState.selected)
+                ? _brandDark
+                : _muted,
+          ),
+        ),
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24)),
+        titleTextStyle: const TextStyle(
+            fontSize: 20, fontWeight: FontWeight.w800, color: _ink),
+        contentTextStyle:
+            const TextStyle(fontSize: 15, color: _ink, height: 1.4),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        showDragHandle: true,
+        dragHandleColor: Color(0xFFB9D8C2),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        backgroundColor: _brandDark,
+        contentTextStyle: const TextStyle(
+            color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+        behavior: SnackBarBehavior.floating,
+        insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14)),
+      ),
+      listTileTheme: const ListTileThemeData(
+        iconColor: _brandGreen,
+        textColor: _ink,
+        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        titleTextStyle:
+            TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _ink),
+        subtitleTextStyle: TextStyle(fontSize: 13.5, color: _muted),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(20))),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: _muted,
+          selectedBackgroundColor: _brandLight,
+          selectedForegroundColor: _brandDark,
+          side: const BorderSide(color: _line),
+          minimumSize: const Size(0, 50),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14)),
+        ),
+      ),
+      floatingActionButtonTheme: const FloatingActionButtonThemeData(
+        backgroundColor: _brandGreen,
+        foregroundColor: Colors.white,
+        extendedTextStyle:
+            TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        extendedPadding: EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(18))),
+      ),
+      dividerTheme: const DividerThemeData(
+        color: _line,
+        thickness: 1,
+        space: 1,
+      ),
+      progressIndicatorTheme:
+          const ProgressIndicatorThemeData(color: _brandGreen),
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16)),
+      ),
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        headerBackgroundColor: _brandLight,
+        headerForegroundColor: _brandDark,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24)),
+      ),
+    ),
+    home:"""
+_s170, _n170 = re.subn(
+    r"    theme: ThemeData\(.*?\n    \),\n    home:",
+    lambda _m: _theme170,
+    s,
+    count=1,
+    flags=re.DOTALL,
+)
+if _n170 != 1:
+    raise SystemExit("Tema atual não localizado (1.7.0).")
+s = _s170
+
+# Barra superior limpa: globo e informações em círculos suaves bem
+# visíveis; barra inferior com ícone preenchido na aba ativa.
+_rep170(
+    """            IconButton(
+              tooltip: 'Site e ajuda',
+              onPressed: () => _showSiteMenu(context),
+              icon: const Icon(Icons.language, color: Color(0xFF138442)),
+            ),
+            IconButton(onPressed: () => _showAbout(context), icon: const Icon(Icons.info_outline)),""",
+    """            IconButton(
+              tooltip: 'Site e ajuda',
+              onPressed: () => _showSiteMenu(context),
+              icon: const CircleAvatar(
+                radius: 19,
+                backgroundColor: _brandLight,
+                child: Icon(Icons.language, size: 21, color: _brandDark),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Sobre o app',
+              onPressed: () => _showAbout(context),
+              icon: const CircleAvatar(
+                radius: 19,
+                backgroundColor: Colors.white,
+                child: Icon(Icons.info_outline, size: 21, color: _muted),
+              ),
+            ),
+            const SizedBox(width: 6),""",
+    "globo e informações na barra superior",
+)
+_rep170(
+    "NavigationDestination(icon: Icon(Icons.people_outline), label: 'Clientes'),",
+    "NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Clientes'),",
+    "ícone ativo de Clientes",
+)
+_rep170(
+    "NavigationDestination(icon: Icon(Icons.calculate_outlined), label: 'Gestão'),",
+    "NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),",
+    "ícone ativo de Gestão",
+)
+_rep170(
+    "icon: const Icon(Icons.add), label: const Text('Venda'))",
+    "icon: const Icon(Icons.add), label: const Text('Lançar venda'))",
+    "botão flutuante de venda",
+)
+
+# Dashboard da Início e cabeçalho de Vendas: verde mais profundo,
+# cantos maiores e sombra; valores principais maiores.
+_rep_all170(
+    "colors: [Color(0xFF087B39), Color(0xFF20B85A)]",
+    "begin: Alignment.topLeft, end: Alignment.bottomRight, "
+    "colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]",
+    "gradiente verde principal",
+)
+_rep170(
+    """      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),
+        borderRadius: BorderRadius.circular(22)),""",
+    """      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(
+        gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [BoxShadow(color: Color(0xFF065F2E).withOpacity(.28), blurRadius: 18, offset: const Offset(0, 8))]),""",
+    "caixa do dashboard",
+)
+_rep_all170(
+    "style: const TextStyle(color: Colors.white, fontSize: 30,",
+    "style: const TextStyle(color: Colors.white, fontSize: 34,",
+    "valores principais do dashboard",
+)
+
+# Grade de indicadores: ícone em círculo colorido, borda translúcida.
+_rep170(
+    """Widget _dashItem(String label, String value, IconData icon,
+        {required VoidCallback onTap, Color accent = Colors.white}) =>
+    Material(
+      color: Colors.white.withOpacity(.16),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(8)),
+                child: Icon(icon, color: Colors.white, size: 18),
+              ),
+              const Spacer(),
+              const Icon(Icons.chevron_right,
+                  size: 18, color: Colors.white70),
+            ]),
+            const SizedBox(height: 8),
+            Text(value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 17,
+                    fontWeight: FontWeight.bold)),
+            const SizedBox(height: 2),
+            Text(label,
+                style: const TextStyle(color: Colors.white70, fontSize: 12)),
+          ]),
+        ),
+      ),
+    );""",
+    """Widget _dashItem(String label, String value, IconData icon,
+        {required VoidCallback onTap, Color accent = Colors.white}) =>
+    Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(.16),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withOpacity(.22)),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    CircleAvatar(
+                      radius: 17,
+                      backgroundColor: accent,
+                      child: Icon(icon, color: Colors.white, size: 19),
+                    ),
+                    const Spacer(),
+                    const Icon(Icons.chevron_right,
+                        size: 18, color: Colors.white70),
+                  ]),
+                  const SizedBox(height: 10),
+                  Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 12.5)),
+                ]),
+          ),
+        ),
+      ),
+    );""",
+    "indicadores do dashboard",
+)
+
+# Aviso de backup com ícone em círculo e título em destaque.
+_rep170(
+    """        Card(color: const Color(0xFFFFF4E0), child: ListTile(
+          leading: const Icon(Icons.backup_outlined, color: Colors.orange),
+          title: Text(store.lastBackupAt == null""",
+    """        Card(color: const Color(0xFFFFF4E0), child: ListTile(
+          leading: _softIconCircle(
+              Icons.backup_outlined, const Color(0xFFEF6C00)),
+          title: Text(store.lastBackupAt == null""",
+    "aviso de backup",
+)
+_rep170(
+    "const Text('Acesso rápido', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),",
+    "const Text('Acesso rápido', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _ink)),",
+    "título Acesso rápido",
+)
+
+# Atalhos da Início: card branco com ícone em círculo e seta suave.
+_rep170(
+    """Widget _actionTile(BuildContext context, IconData icon, String title, String subtitle, VoidCallback action) =>
+  Card(color: Colors.white, child: ListTile(leading: CircleAvatar(backgroundColor: const Color(0xFFE6F5EA),
+    child: Icon(icon, color: const Color(0xFF138442))), title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+    subtitle: Text(subtitle), trailing: const Icon(Icons.chevron_right), onTap: action));""",
+    """Widget _actionTile(BuildContext context, IconData icon, String title, String subtitle, VoidCallback action) =>
+  Card(
+    color: Colors.white,
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      leading: _softIconCircle(icon, _brandGreen),
+      title: Text(title,
+          style: const TextStyle(
+              fontSize: 16.5, fontWeight: FontWeight.w700, color: _ink)),
+      subtitle: Text(subtitle),
+      trailing: const CircleAvatar(
+        radius: 15,
+        backgroundColor: Color(0xFFF2F7F2),
+        child: Icon(Icons.chevron_right, size: 18, color: _muted),
+      ),
+      onTap: action,
+    ),
+  );""",
+    "atalhos da Início",
+)
+
+# Ações do card de cliente: botões claros em caixas suaves coloridas,
+# alvo de toque maior, sem esconder nenhuma ação.
+_rep170(
+    """Widget _cardAction(IconData icon, String label, VoidCallback? onPressed, {Color? color}) {
+  final c = color ?? const Color(0xFF138442);
+  return Expanded(child: InkWell(
+    borderRadius: BorderRadius.circular(8),
+    onTap: onPressed,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 22, color: onPressed == null ? Colors.black26 : c),
+        const SizedBox(height: 3),
+        Text(label, maxLines: 1, softWrap: false,
+            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600,
+                color: onPressed == null ? Colors.black26 : c)),
+      ]),
+    ),
+  ));
+}""",
+    """Widget _cardAction(IconData icon, String label, VoidCallback? onPressed, {Color? color}) {
+  final c = color ?? _brandGreen;
+  final enabled = onPressed != null;
+  return Expanded(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 10),
+      child: Material(
+        color: enabled ? c.withOpacity(.10) : const Color(0xFFF1F4F1),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 22, color: enabled ? c : Colors.black26),
+              const SizedBox(height: 4),
+              Text(label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: enabled ? c : Colors.black26)),
+            ]),
+          ),
+        ),
+      ),
+    ),
+  );
+}""",
+    "ações do card de cliente",
+)
+
+# Clientes: filtros em pílulas com ponto colorido e seleção clara.
+_rep170(
+    """  Widget _filterChip(String value, String label, [Color? color]) =>
+      ChoiceChip(
+        avatar: color == null ? null : _statusSquare(color),
+        label: Text(label),
+        selected: _filter == value,
+        selectedColor: color?.withOpacity(.18),
+        side: color == null ? null : BorderSide(color: color.withOpacity(.55)),
+        onSelected: (_) => setState(() => _filter = value),
+      );""",
+    """  Widget _filterChip(String value, String label, [Color? color]) =>
+      ChoiceChip(
+        avatar: color == null
+            ? null
+            : Container(
+                width: 9,
+                height: 9,
+                decoration:
+                    BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
+        label: Text(label),
+        selected: _filter == value,
+        selectedColor: (color ?? _brandGreen).withOpacity(.16),
+        side: BorderSide(
+            color: _filter == value
+                ? (color ?? _brandGreen).withOpacity(.65)
+                : _line),
+        showCheckmark: false,
+        onSelected: (_) => setState(() => _filter = value),
+      );""",
+    "filtros de clientes",
+)
+
+# Busca e ordenação em caixas brancas com borda, no padrão do tema.
+_rep170(
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: Row(children: [
+            Expanded(
+                child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Buscar cliente',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.white,
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),
+            )),
+            const SizedBox(width: 8),
+            DropdownButton<String>(
+              value: _sort,
+              items: const [
+                DropdownMenuItem(value: 'nome', child: Text('Nome')),
+                DropdownMenuItem(value: 'saldo', child: Text('Maior saldo')),
+                DropdownMenuItem(
+                    value: 'vencimento', child: Text('Vencimento')),
+              ],
+              onChanged: (v) {
+                if (v != null) setState(() => _sort = v);
+              },
+            ),
+          ])),""",
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Row(children: [
+            Expanded(
+                child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'Buscar cliente',
+                prefixIcon: Icon(Icons.search),
+              ),
+            )),
+            const SizedBox(width: 10),
+            Container(
+              height: 56,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: _line),
+              ),
+              child: DropdownButton<String>(
+                value: _sort,
+                underline: const SizedBox.shrink(),
+                icon: const Icon(Icons.sort, color: _brandGreen),
+                style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: _ink),
+                items: const [
+                  DropdownMenuItem(value: 'nome', child: Text('Nome')),
+                  DropdownMenuItem(
+                      value: 'saldo', child: Text('Maior saldo')),
+                  DropdownMenuItem(
+                      value: 'vencimento', child: Text('Vencimento')),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _sort = v);
+                },
+              ),
+            ),
+          ])),""",
+    "busca e ordenação de clientes",
+)
+
+# Botões do topo: Cliente discreto, Novo fiado em destaque.
+_rep170(
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+          child: Row(children: [
+            Expanded(
+                child: FilledButton.icon(
+              onPressed: () => _addCustomer(context, store),
+              icon: const Icon(Icons.person_add),
+              label: const Text('Cliente'),
+            )),""",
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: Row(children: [
+            Expanded(
+                child: OutlinedButton.icon(
+              onPressed: () => _addCustomer(context, store),
+              icon: const Icon(Icons.person_add_alt),
+              label: const Text('Cliente'),
+            )),""",
+    "botão Cliente",
+)
+_rep170(
+    "padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),",
+    "padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),",
+    "espaço dos filtros",
+)
+
+# Estado vazio de clientes amigável.
+_rep170(
+    """              ? Center(
+                  child: Text(store.customers.isEmpty
+                      ? 'Nenhum cliente cadastrado. Toque em Cliente para começar.'
+                      : 'Nenhum cliente nesse filtro ou busca.'))""",
+    """              ? Center(
+                  child: store.customers.isEmpty
+                      ? _emptyState(Icons.people_outline,
+                          'Nenhum cliente ainda',
+                          'Toque em Cliente para cadastrar o primeiro e começar a lançar fiados.')
+                      : _emptyState(Icons.search_off_outlined,
+                          'Nada por aqui',
+                          'Nenhum cliente nesse filtro ou busca. Tente outro nome ou limpe o filtro.'))""",
+    "estado vazio de clientes",
+)
+_rep170(
+    "padding: const EdgeInsets.all(12),\n                  children: groups.map((g) {",
+    "padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),\n                  children: groups.map((g) {",
+    "espaço da lista de clientes",
+)
+
+# Card de cliente: avatar com inicial na cor do status, nome em
+# destaque, pílula de status/vencimento e saldo grande à direita.
+_rep170(
+    """                          InkWell(
+                            borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(12)),
+                            onTap: () =>
+                                _openCustomerDetail(context, store, c),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                              child: Row(children: [
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text(c.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.w600)),
+                                      const SizedBox(height: 3),
+                                      Row(children: [
+                                        _statusSquare(color),
+                                        const SizedBox(width: 5),
+                                        Expanded(
+                                            child: Text(statusLine,
+                                                maxLines: 1,
+                                                overflow:
+                                                    TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight:
+                                                        FontWeight.w600,
+                                                    color: color))),
+                                      ]),
+                                    ])),
+                                const SizedBox(width: 12),
+                                Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      const Text('Saldo',
+                                          style: TextStyle(
+                                              color: Colors.black54,
+                                              fontSize: 12)),
+                                      Text(money.format(balance),
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                              fontSize: 17,
+                                              fontWeight: FontWeight.bold,
+                                              color: settled
+                                                  ? _statusGrey
+                                                  : color)),
+                                    ]),
+                              ]),
+                            ),
+                          ),""",
+    """                          InkWell(
+                            borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(20)),
+                            onTap: () =>
+                                _openCustomerDetail(context, store, c),
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                              child: Row(children: [
+                                _initialAvatar(c.name, color),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text(c.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w800,
+                                              color: _ink)),
+                                      const SizedBox(height: 6),
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: _statusPill(statusLine, color),
+                                      ),
+                                    ])),
+                                const SizedBox(width: 12),
+                                Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      const Text('Saldo em aberto',
+                                          style: TextStyle(
+                                              color: _muted, fontSize: 11.5)),
+                                      const SizedBox(height: 2),
+                                      Text(money.format(balance),
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.w800,
+                                              color: settled
+                                                  ? _statusGrey
+                                                  : color)),
+                                    ]),
+                              ]),
+                            ),
+                          ),""",
+    "card de cliente",
+)
+
+# Detalhe do cliente: cabeçalho verde com avatar, saldo grande,
+# pílula de status e WhatsApp — o essencial sem rolar a tela.
+_rep170(
+    """        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Text(customer.phone.isEmpty ? 'Sem WhatsApp cadastrado' : customer.phone,
+              style: const TextStyle(color: Colors.black54)),
+          const SizedBox(height: 8),
+          Row(children: [
+            _statusSquare(_statusColor(detailStatus)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text('Saldo em aberto: ${money.format(balance)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.bold,
+                      color: _statusColor(detailStatus))),
+            ),
+          ]),
+          const SizedBox(height: 14),""",
+    """        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                    color: const Color(0xFF065F2E).withOpacity(.28),
+                    blurRadius: 16,
+                    offset: const Offset(0, 7))
+              ],
+            ),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    CircleAvatar(
+                      radius: 26,
+                      backgroundColor: Colors.white.withOpacity(.22),
+                      child: Text(
+                          customer.name.trim().isEmpty
+                              ? '?'
+                              : customer.name.trim()[0].toUpperCase(),
+                          style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(customer.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white)),
+                            const SizedBox(height: 3),
+                            Row(children: [
+                              const Icon(Icons.chat_outlined,
+                                  size: 15, color: Colors.white70),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                    customer.phone.isEmpty
+                                        ? 'Sem WhatsApp cadastrado'
+                                        : customer.phone,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 13.5)),
+                              ),
+                            ]),
+                          ]),
+                    ),
+                  ]),
+                  const SizedBox(height: 16),
+                  const Text('SALDO EM ABERTO',
+                      style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          letterSpacing: 1.2,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Row(children: [
+                    Expanded(
+                      child: Text(money.format(balance),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),
+                    ),
+                    _statusPill(
+                        detailStatus == 'Vencido'
+                            ? 'Atrasado'
+                            : detailStatus,
+                        _statusColor(detailStatus),
+                        onDark: true),
+                  ]),
+                ]),
+          ),
+          const SizedBox(height: 16),""",
+    "cabeçalho do detalhe do cliente",
+)
+_rep170(
+    "const Text('Compras e pagamentos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),",
+    "const Text('Compras e pagamentos', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _ink)),",
+    "título compras e pagamentos",
+)
+_rep170(
+    "if (debts.isEmpty) const Text('Nenhum fiado lançado para este cliente.'),",
+    """if (debts.isEmpty)
+            _emptyState(Icons.receipt_long_outlined, 'Nenhum fiado ainda',
+                'Toque em Adicionar fiado para lançar a primeira compra deste cliente.'),""",
+    "estado vazio do detalhe",
+)
+
+# Cada compra no detalhe: descrição e valor em destaque, pílula de
+# status e vencimento/saldo em linha própria.
+_rep170(
+    """            return Card(color: Colors.white, child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(d.description,
+                      style: const TextStyle(fontWeight: FontWeight.w600))),
+                  Text(money.format(d.amount),
+                      style: const TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+                const SizedBox(height: 4),
+                Row(children: [
+                  _statusSquare(_statusColor(d.status)),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                        '${d.status == 'Vencido' ? 'Atrasado' : d.status}'
+                        ' • Vence ${dates.format(d.due)}'
+                        '${d.balance > 0 ? ' • Saldo ${money.format(d.balance)}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                            color: _statusColor(d.status),
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ]),""",
+    """            return Card(color: Colors.white, child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Expanded(child: Text(d.description,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: _ink))),
+                  const SizedBox(width: 12),
+                  Text(money.format(d.amount),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _ink)),
+                ]),
+                const SizedBox(height: 8),
+                Row(children: [
+                  _statusPill(
+                      d.status == 'Vencido' ? 'Atrasado' : d.status,
+                      _statusColor(d.status)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                        'Vence ${dates.format(d.due)}'
+                        '${d.balance > 0 ? ' • Saldo ${money.format(d.balance)}' : ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: _muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ]),
+                const SizedBox(height: 4),""",
+    "card de compra no detalhe",
+)
+
+# Gestão: títulos de seção com barrinha verde e hierarquia clara.
+_rep170(
+    """  Widget _sectionTitle(String title) => Padding(
+    padding: const EdgeInsets.only(top: 22, bottom: 10),
+    child: Text(title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+  );""",
+    """  Widget _sectionTitle(String title) => Padding(
+        padding: const EdgeInsets.only(top: 26, bottom: 12),
+        child: Row(children: [
+          Container(
+            width: 5,
+            height: 24,
+            decoration: BoxDecoration(
+                color: _brandGreen,
+                borderRadius: BorderRadius.circular(3)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(title,
+                style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: _ink)),
+          ),
+        ]),
+      );""",
+    "títulos de seção da Gestão",
+)
+
+# Card Estabelecimento e Pix: respiro maior e ícone em círculo.
+_rep170(
+    """        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Row(children: [
+              Icon(Icons.pix, color: Color(0xFF176B37)),
+              SizedBox(width: 8),
+              Text('Estabelecimento e Pix',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.bold)),
+            ]),""",
+    """        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              _softIconCircle(Icons.pix, _brandDark),
+              const SizedBox(width: 12),
+              const Expanded(
+                child: Text('Estabelecimento e Pix',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: _ink)),
+              ),
+            ]),""",
+    "card Estabelecimento e Pix",
+)
+_rep170(
+    """              decoration: InputDecoration(
+                labelText: 'Nome do estabelecimento',
+                hintText: 'Ex.: Mercadinho do Zé',
+                filled: true, fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),""",
+    """              decoration: const InputDecoration(
+                labelText: 'Nome do estabelecimento',
+                hintText: 'Ex.: Mercadinho do Zé',
+                prefixIcon: Icon(Icons.storefront_outlined),
+              ),""",
+    "campo nome do estabelecimento",
+)
+_rep170(
+    """              decoration: InputDecoration(
+                labelText: 'Minha chave Pix',
+                hintText: 'CPF, CNPJ, telefone, e-mail ou chave aleatória',
+                filled: true, fillColor: Colors.white,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              ),""",
+    """              decoration: const InputDecoration(
+                labelText: 'Minha chave Pix',
+                hintText: 'CPF, CNPJ, telefone, e-mail ou chave aleatória',
+                prefixIcon: Icon(Icons.pix),
+              ),""",
+    "campo chave Pix",
+)
+
+# Precificação: resultado em caixa verde com borda e preço maior;
+# aviso em caixa laranja com borda; campos no padrão do tema.
+_rep170(
+    """  Widget _pricingWarning(String message) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E0),
+            borderRadius: BorderRadius.circular(18)),""",
+    """  Widget _pricingWarning(String message) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E0),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFFFCC80))),""",
+    "aviso da precificação",
+)
+_rep170(
+    """        Container(
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+              color: const Color(0xFFE5F5E9),
+              borderRadius: BorderRadius.circular(18)),""",
+    """        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+              color: const Color(0xFFE5F5E9),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: const Color(0xFFB9D8C2))),""",
+    "resultado da precificação",
+)
+_rep170(
+    """            const Text('PREÇO DE VENDA SUGERIDO',
+                style: TextStyle(
+                    color: Color(0xFF176B37), fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text(money.format(priceCents / 100),
+                style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF176B37))),""",
+    """            const Text('PREÇO DE VENDA SUGERIDO',
+                style: TextStyle(
+                    color: Color(0xFF176B37),
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1)),
+            const SizedBox(height: 6),
+            Text(money.format(priceCents / 100),
+                style: const TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF176B37))),""",
+    "preço sugerido em destaque",
+)
+_rep170(
+    """Widget _numberField(String label, TextEditingController c, [VoidCallback? changed]) => Padding(
+  padding: const EdgeInsets.only(bottom: 10),
+  child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(labelText: label, filled: true, fillColor: Colors.white,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12))),
+    onChanged: (_) => changed?.call()));""",
+    """Widget _numberField(String label, TextEditingController c, [VoidCallback? changed]) => Padding(
+  padding: const EdgeInsets.only(bottom: 12),
+  child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(labelText: label),
+    onChanged: (_) => changed?.call()));""",
+    "campos numéricos da precificação",
+)
+
+# Vendas: cabeçalho verde com sombra e valor maior, total do período
+# em destaque, ícone de venda em círculo e estado vazio amigável.
+_rep170(
+    """            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),
+                borderRadius: BorderRadius.circular(22),
+              ),""",
+    """            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),
+                borderRadius: BorderRadius.circular(28),
+                boxShadow: [
+                  BoxShadow(
+                      color: const Color(0xFF065F2E).withOpacity(.28),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8))
+                ],
+              ),""",
+    "cabeçalho de Vendas",
+)
+_rep170(
+    """                    Text(money.format(todayTotal),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 32,
+                            fontWeight: FontWeight.bold)),""",
+    """                    Text(money.format(todayTotal),
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 36,
+                            fontWeight: FontWeight.w800)),""",
+    "valor das vendas de hoje",
+)
+_rep170(
+    """                  Text(money.format(periodTotal),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.bold,
+                          color: Color(0xFF138442))),""",
+    """                  Text(money.format(periodTotal),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          color: _brandDark)),""",
+    "total do período de vendas",
+)
+_rep170(
+    """            if (periodSales.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(
+                  child: Text(
+                      'Nenhuma venda neste período.\\nToque em Venda para lançar.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Colors.black54)),
+                ),
+              )""",
+    """            if (periodSales.isEmpty)
+              _emptyState(Icons.point_of_sale_outlined,
+                  'Nenhuma venda neste período',
+                  'Toque em Venda para lançar o valor vendido e acompanhar o dia.')""",
+    "estado vazio de Vendas",
+)
+_rep170(
+    """                              Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                    color: const Color(0xFFE6F5EA),
+                                    borderRadius: BorderRadius.circular(8)),
+                                child: const Icon(
+                                    Icons.point_of_sale_outlined,
+                                    color: _statusGreen,
+                                    size: 18),
+                              ),""",
+    """                              _softIconCircle(
+                                  Icons.point_of_sale_outlined, _brandGreen,
+                                  radius: 19),""",
+    "ícone da venda lançada",
+)
+
+# Pagamentos recebidos: total em caixa verde e estado vazio amigável.
+_rep170(
+    """            body: entries.isEmpty && store.received <= 0
+                ? const Center(
+                    child: Text('Nenhum pagamento recebido ainda.'))""",
+    """            body: entries.isEmpty && store.received <= 0
+                ? Center(
+                    child: _emptyState(Icons.payments_outlined,
+                        'Nenhum pagamento ainda',
+                        'Quando um cliente pagar, o pagamento aparece aqui.'))""",
+    "estado vazio de pagamentos",
+)
+_rep170(
+    """                    Text('Total já recebido: ${money.format(store.received)}',
+                        style: const TextStyle(
+                            fontSize: 20, fontWeight: FontWeight.bold)),""",
+    """                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(18),
+                      decoration: BoxDecoration(
+                        color: _brandLight,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFB9D8C2)),
+                      ),
+                      child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('TOTAL JÁ RECEBIDO',
+                                style: TextStyle(
+                                    color: _brandDark,
+                                    fontSize: 12,
+                                    letterSpacing: 1.2,
+                                    fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 4),
+                            Text(money.format(store.received),
+                                style: const TextStyle(
+                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                    color: _brandDark)),
+                          ]),
+                    ),""",
+    "total já recebido em caixa",
+)
+
+# Diálogos: campos no padrão do tema (borda arredondada e foco verde).
+_rep170(
+    """        decoration: const InputDecoration(
+          border: OutlineInputBorder(),
+          helperText: 'Toque para escolher quem comprou fiado'),""",
+    """        decoration: const InputDecoration(
+          helperText: 'Toque para escolher quem comprou fiado'),""",
+    "campo cliente do novo fiado",
+)
+_rep_all170(
+    """                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+""",
+    "",
+    "campos de quem está cobrando",
+)
+_rep170(
+    "labelText: 'Valor pago (R\\$)', border: OutlineInputBorder()),",
+    "labelText: 'Valor pago (R\\$)', prefixText: 'R\\$ '),",
+    "campo valor pago",
+)
+
+# Novo fiado: total calculado em caixa verde bem visível.
+_rep170(
+    """      const SizedBox(height: 8),
+      Text(total == null
+          ? 'Total da compra: informe a quantidade e o valor de cada um.'
+          : 'Total da compra: '
+              '${_fmtQuantity(_parseMoneyInput(quantity.text)!)} x '
+              '${money.format(_parseMoneyInput(unitPrice.text)!)} = '
+              '${money.format(total)}',
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),""",
+    """      const SizedBox(height: 12),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: _brandLight,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFB9D8C2)),
+        ),
+        child: Row(children: [
+          const Icon(Icons.receipt_long_outlined, color: _brandDark),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+                total == null
+                    ? 'Total da compra: informe a quantidade e o valor de cada um.'
+                    : 'Total da compra: '
+                        '${_fmtQuantity(_parseMoneyInput(quantity.text)!)} x '
+                        '${money.format(_parseMoneyInput(unitPrice.text)!)} = '
+                        '${money.format(total)}',
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _brandDark)),
+          ),
+        ]),
+      ),""",
+    "total do novo fiado em caixa",
+)
+
+# Mensagens para enviar (relatório, cobrança, recibo) em caixa suave
+# com borda, fácil de ler antes de enviar.
+_rep170(
+    "    content: SingleChildScrollView(child: SelectableText(text)),",
+    """    content: SingleChildScrollView(
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF2F7F2),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _line),
+        ),
+        child: SelectableText(text),
+      ),
+    ),""",
+    "caixa da mensagem para enviar",
+)
+_rep170(
+    "    content: SingleChildScrollView(child: SelectableText(receipt)),",
+    """    content: SingleChildScrollView(
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF2F7F2),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: _line),
+        ),
+        child: SelectableText(receipt),
+      ),
+    ),""",
+    "caixa do recibo",
+)
+
+# Compra registrada: título com confirmação visual e mensagem em
+# caixa verde com borda.
+_rep170(
+    """    builder: (dialogContext) => AlertDialog(
+      title: const Text('Compra registrada'),""",
+    """    builder: (dialogContext) => AlertDialog(
+      title: Row(children: [
+        _softIconCircle(Icons.check_circle_outline, _brandGreen, radius: 20),
+        const SizedBox(width: 10),
+        const Expanded(child: Text('Compra registrada')),
+      ]),""",
+    "título da compra registrada",
+)
+_rep170(
+    """            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE6F5EA),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SelectableText(text),
+            ),""",
+    """            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE6F5EA),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: const Color(0xFFB9D8C2)),
+              ),
+              child: SelectableText(text),
+            ),""",
+    "caixa da mensagem da compra",
+)
+
+# Pagamento: saldo atual e saldo que vai ficar em caixas claras.
+_rep170(
+    """                Align(alignment: Alignment.centerLeft, child: Text(
+                    'Saldo atual: ${money.format(balance)}',
+                    style: const TextStyle(fontWeight: FontWeight.w600))),""",
+    """                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF2F7F2),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: _line),
+                  ),
+                  child: Text('Saldo atual: ${money.format(balance)}',
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: _ink)),
+                ),""",
+    "saldo atual no pagamento",
+)
+_rep170(
+    """                Align(alignment: Alignment.centerLeft, child: Text(
+                    'Saldo que vai ficar: ${money.format(remaining < 0 ? 0 : remaining)}',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),""",
+    """                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: _brandLight,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFB9D8C2)),
+                  ),
+                  child: Text(
+                      'Saldo que vai ficar: ${money.format(remaining < 0 ? 0 : remaining)}',
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _brandDark)),
+                ),""",
+    "saldo que vai ficar no pagamento",
+)
+
+# Conferências finais e versão 1.7.0 sincronizada.
+for _needle170 in ("_statusPill", "_initialAvatar", "_emptyState",
+                   "_softIconCircle", "0xFF055C2B", "Saldo em aberto",
+                   "Lançar venda", "Compra registrada",
+                   "Mensagem da última compra"):
+    if _needle170 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.7.0): {_needle170}")
+if "'1.6.2'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.7.0).")
+s = s.replace("'1.6.2'", "'1.7.0'")
+_pubspec_170 = Path("pubspec.yaml")
+_p170 = _pubspec_170.read_text()
+if "version: 1.6.2+24" not in _p170:
+    raise SystemExit("Versão do pubspec não localizada (1.7.0).")
+_pubspec_170.write_text(_p170.replace("version: 1.6.2+24", "version: 1.7.0+25", 1))
+
+main.write_text(s)
+print("Versão 1.7.0: novo visual moderno no app inteiro (tema, cards, "
+      "pílulas de status, avatar, diálogos e estados vazios).")
