@@ -9300,6 +9300,953 @@ if "version: 1.6.2+24" not in _p170:
     raise SystemExit("Versão do pubspec não localizada (1.7.0).")
 _pubspec_170.write_text(_p170.replace("version: 1.6.2+24", "version: 1.7.0+25", 1))
 
+# --- 1.7.1: fonte menor no app inteiro e card de cliente sem
+# sobreposição. Relato dele com print da 1.7.0: "Ficou grande demais
+# a fonte diminuir todo app"; no card, a pílula de status vazava por
+# baixo do saldo (o texto da pílula recebia largura sem limite dentro
+# da linha e pintava além da coluna). Só apresentação: nenhum dado,
+# formato ou fluxo muda; nenhuma ação some.
+def _rep171(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.7.1): {label}")
+    s = s.replace(old, new, 1)
+
+
+def _rep_all171(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.7.1): {label}")
+    s = s.replace(old, new)
+
+
+# Tema compacto: escala tipográfica menor, botões e campos mais
+# baixos, barra inferior menor — mesmo visual moderno da 1.7.0.
+_rep171(
+    """      textTheme: const TextTheme(
+        titleLarge: TextStyle(
+            fontSize: 22, fontWeight: FontWeight.w800, color: _ink),
+        titleMedium: TextStyle(
+            fontSize: 17, fontWeight: FontWeight.w700, color: _ink),
+        bodyLarge: TextStyle(fontSize: 16, color: _ink, height: 1.35),
+        bodyMedium: TextStyle(fontSize: 14.5, color: _ink, height: 1.35),
+        bodySmall: TextStyle(fontSize: 12.5, color: _muted, height: 1.3),
+        labelLarge: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),""",
+    """      textTheme: const TextTheme(
+        titleLarge: TextStyle(
+            fontSize: 19, fontWeight: FontWeight.w800, color: _ink),
+        titleMedium: TextStyle(
+            fontSize: 15.5, fontWeight: FontWeight.w700, color: _ink),
+        bodyLarge: TextStyle(fontSize: 14.5, color: _ink, height: 1.35),
+        bodyMedium: TextStyle(fontSize: 13.5, color: _ink, height: 1.35),
+        bodySmall: TextStyle(fontSize: 11.5, color: _muted, height: 1.3),
+        labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+      ),""",
+    "escala tipográfica do tema",
+)
+_rep171(
+    """        titleTextStyle: TextStyle(
+            fontSize: 23,
+            fontWeight: FontWeight.w800,
+            color: _ink,
+            letterSpacing: -0.5),
+        iconTheme: IconThemeData(color: _brandDark, size: 26),
+        actionsIconTheme: IconThemeData(color: _brandDark, size: 24),""",
+    """        titleTextStyle: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: _ink,
+            letterSpacing: -0.5),
+        iconTheme: IconThemeData(color: _brandDark, size: 23),
+        actionsIconTheme: IconThemeData(color: _brandDark, size: 22),
+        toolbarHeight: 56,""",
+    "barra superior menor",
+)
+_rep171(
+    "        margin: const EdgeInsets.only(bottom: 12),",
+    "        margin: const EdgeInsets.only(bottom: 10),",
+    "espaço entre cards",
+)
+_rep171(
+    """        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),""",
+    """        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),""",
+    "campos mais baixos",
+)
+_rep171(
+    """          minimumSize: const Size(0, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),""",
+    """          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),""",
+    "botão principal menor",
+)
+_rep171(
+    """          minimumSize: const Size(0, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),""",
+    """          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),""",
+    "botão secundário menor",
+)
+_rep171(
+    """          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),""",
+    """          minimumSize: const Size(0, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),""",
+    "botão de texto menor",
+)
+_rep171(
+    """        labelStyle: const TextStyle(fontWeight: FontWeight.w600, color: _ink),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),""",
+    """        labelStyle: const TextStyle(
+            fontSize: 13, fontWeight: FontWeight.w600, color: _ink),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),""",
+    "filtros menores",
+)
+_rep171("        height: 74,", "        height: 66,", "barra inferior mais baixa")
+_rep171(
+    """          (states) => IconThemeData(
+            size: 26,""",
+    """          (states) => IconThemeData(
+            size: 23,""",
+    "ícones da barra inferior",
+)
+_rep171(
+    """          (states) => TextStyle(
+            fontSize: 13,""",
+    """          (states) => TextStyle(
+            fontSize: 12,""",
+    "rótulos da barra inferior",
+)
+_rep171(
+    """        titleTextStyle: const TextStyle(
+            fontSize: 20, fontWeight: FontWeight.w800, color: _ink),
+        contentTextStyle:
+            const TextStyle(fontSize: 15, color: _ink, height: 1.4),""",
+    """        titleTextStyle: const TextStyle(
+            fontSize: 17.5, fontWeight: FontWeight.w800, color: _ink),
+        contentTextStyle:
+            const TextStyle(fontSize: 14, color: _ink, height: 1.4),""",
+    "diálogos menores",
+)
+_rep171(
+    """        contentTextStyle: const TextStyle(
+            color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),""",
+    """        contentTextStyle: const TextStyle(
+            color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),""",
+    "aviso menor",
+)
+_rep171(
+    """        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        titleTextStyle:
+            TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _ink),
+        subtitleTextStyle: TextStyle(fontSize: 13.5, color: _muted),""",
+    """        contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        titleTextStyle:
+            TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: _ink),
+        subtitleTextStyle: TextStyle(fontSize: 12.5, color: _muted),""",
+    "linhas de lista menores",
+)
+_rep171(
+    """          minimumSize: const Size(0, 50),
+          textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),""",
+    """          minimumSize: const Size(0, 44),
+          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),""",
+    "seletor de período menor",
+)
+_rep171(
+    """        extendedTextStyle:
+            TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+        extendedPadding: EdgeInsets.symmetric(horizontal: 22, vertical: 16),""",
+    """        extendedTextStyle:
+            TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),
+        extendedPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 12),""",
+    "botão flutuante menor",
+)
+# Componentes compartilhados menores. A pílula de status ganha texto
+# flexível: ela encolhe e trunca com reticências dentro do espaço
+# disponível, em vez de vazar por baixo do valor à direita.
+_rep171(
+    """    Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),""",
+    """    Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),""",
+    "pílula de status mais compacta",
+)
+_rep171(
+    """        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+              color: onDark ? Colors.white : color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 230),
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: onDark ? Colors.white : color)),
+        ),""",
+    """        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(
+              color: onDark ? Colors.white : color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: onDark ? Colors.white : color)),
+        ),""",
+    "texto da pílula flexível, sem vazar",
+)
+_rep171(
+    "Widget _initialAvatar(String name, Color color, {double radius = 25}) {",
+    "Widget _initialAvatar(String name, Color color, {double radius = 21}) {",
+    "avatar do cliente menor",
+)
+_rep171(
+    "Widget _softIconCircle(IconData icon, Color color, {double radius = 24}) =>",
+    "Widget _softIconCircle(IconData icon, Color color, {double radius = 21}) =>",
+    "ícone em círculo menor",
+)
+_rep171(
+    """Widget _emptyState(IconData icon, String title, String subtitle) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 36),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        _softIconCircle(icon, _brandGreen, radius: 34),
+        const SizedBox(height: 16),
+        Text(title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 18, fontWeight: FontWeight.w800, color: _ink)),
+        const SizedBox(height: 6),
+        Text(subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, color: _muted, height: 1.35)),""",
+    """Widget _emptyState(IconData icon, String title, String subtitle) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 26),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        _softIconCircle(icon, _brandGreen, radius: 28),
+        const SizedBox(height: 12),
+        Text(title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 16, fontWeight: FontWeight.w800, color: _ink)),
+        const SizedBox(height: 5),
+        Text(subtitle,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 13, color: _muted, height: 1.35)),""",
+    "estado vazio menor",
+)
+# Globo e informações da barra superior acompanham a redução.
+_rep_all171("                radius: 19,", "                radius: 17,", "círculos da barra superior")
+_rep_all171(
+    "child: Icon(Icons.language, size: 21, color: _brandDark),",
+    "child: Icon(Icons.language, size: 19, color: _brandDark),",
+    "globo menor",
+)
+_rep_all171(
+    "child: Icon(Icons.info_outline, size: 21, color: _muted),",
+    "child: Icon(Icons.info_outline, size: 19, color: _muted),",
+    "informações menor",
+)
+
+# Início: dashboard mais compacto, valores principais menores e
+# grade de indicadores proporcional.
+_rep171(
+    """    return ListView(padding: const EdgeInsets.all(16), children: [
+      Container(padding: const EdgeInsets.all(20), decoration: BoxDecoration(""",
+    """    return ListView(padding: const EdgeInsets.all(14), children: [
+      Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(""",
+    "respiro do dashboard",
+)
+_rep_all171(
+    "style: const TextStyle(color: Colors.white, fontSize: 34,",
+    "style: const TextStyle(color: Colors.white, fontSize: 28,",
+    "valores principais do dashboard",
+)
+_rep171(
+    """          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 14),""",
+    """          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 10),""",
+    "divisor do dashboard",
+)
+_rep171(
+    """          child: Padding(
+            padding: const EdgeInsets.all(14),""",
+    """          child: Padding(
+            padding: const EdgeInsets.all(11),""",
+    "indicadores mais compactos",
+)
+_rep171(
+    """                    CircleAvatar(
+                      radius: 17,
+                      backgroundColor: accent,
+                      child: Icon(icon, color: Colors.white, size: 19),
+                    ),""",
+    """                    CircleAvatar(
+                      radius: 15,
+                      backgroundColor: accent,
+                      child: Icon(icon, color: Colors.white, size: 17),
+                    ),""",
+    "ícone dos indicadores",
+)
+_rep171(
+    """                  const SizedBox(height: 10),
+                  Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 12.5)),""",
+    """                  const SizedBox(height: 8),
+                  Text(value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 2),
+                  Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 11.5)),""",
+    "texto dos indicadores",
+)
+_rep171(
+    "const Text('Acesso rápido', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _ink)),",
+    "const Text('Acesso rápido', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _ink)),",
+    "título Acesso rápido",
+)
+_rep171(
+    """      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      leading: _softIconCircle(icon, _brandGreen),
+      title: Text(title,
+          style: const TextStyle(
+              fontSize: 16.5, fontWeight: FontWeight.w700, color: _ink)),""",
+    """      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      leading: _softIconCircle(icon, _brandGreen),
+      title: Text(title,
+          style: const TextStyle(
+              fontSize: 15, fontWeight: FontWeight.w700, color: _ink)),""",
+    "atalhos da Início menores",
+)
+_rep171(
+    """                                    fontSize: 28,
+                                    fontWeight: FontWeight.w800,
+                                    color: _brandDark)),""",
+    """                                    fontSize: 24,
+                                    fontWeight: FontWeight.w800,
+                                    color: _brandDark)),""",
+    "total já recebido menor",
+)
+# Clientes: busca, ordenação, botões do topo e filtros compactos.
+_rep171(
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),""",
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),""",
+    "busca de clientes compacta",
+)
+_rep171(
+    """            Container(
+              height: 56,
+              padding: const EdgeInsets.symmetric(horizontal: 12),""",
+    """            Container(
+              height: 48,
+              padding: const EdgeInsets.symmetric(horizontal: 10),""",
+    "ordenação mais baixa",
+)
+_rep171(
+    """                style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: _ink),""",
+    """                style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: _ink),""",
+    "texto da ordenação",
+)
+_rep171(
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),""",
+    """      Padding(
+          padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),""",
+    "botões do topo compactos",
+)
+_rep171(
+    "padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),",
+    "padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),",
+    "filtros compactos",
+)
+_rep171(
+    "padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),",
+    "padding: const EdgeInsets.fromLTRB(14, 2, 14, 14),",
+    "lista de clientes compacta",
+)
+
+# Ações do card menores, mas ainda fáceis de tocar (ícone + rótulo
+# numa caixa de cerca de 52 de altura total por ação).
+_rep171(
+    """    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 10),""",
+    """    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),""",
+    "respiro das ações do card",
+)
+_rep171(
+    """          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 2),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 22, color: enabled ? c : Colors.black26),
+              const SizedBox(height: 4),
+              Text(label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                      fontSize: 12,""",
+    """          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(icon, size: 20, color: enabled ? c : Colors.black26),
+              const SizedBox(height: 3),
+              Text(label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                      fontSize: 11.5,""",
+    "ações do card menores",
+)
+
+# Card de cliente reorganizado: nome e saldo na primeira linha
+# (saldo em coluna própria, com largura garantida e sem encolher),
+# pílula de status em linha própria abaixo, ocupando só o espaço
+# livre e truncando se precisar. Status e saldo nunca se cobrem,
+# com nome longo ou saldo grande (ex.: R$ 1.234,56).
+_rep171(
+    """                            child: Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                              child: Row(children: [
+                                _initialAvatar(c.name, color),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                    child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                      Text(c.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              fontSize: 18,
+                                              fontWeight: FontWeight.w800,
+                                              color: _ink)),
+                                      const SizedBox(height: 6),
+                                      Align(
+                                        alignment: Alignment.centerLeft,
+                                        child: _statusPill(statusLine, color),
+                                      ),
+                                    ])),
+                                const SizedBox(width: 12),
+                                Column(
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      const Text('Saldo em aberto',
+                                          style: TextStyle(
+                                              color: _muted, fontSize: 11.5)),
+                                      const SizedBox(height: 2),
+                                      Text(money.format(balance),
+                                          maxLines: 1,
+                                          softWrap: false,
+                                          style: TextStyle(
+                                              fontSize: 19,
+                                              fontWeight: FontWeight.w800,
+                                              color: settled
+                                                  ? _statusGrey
+                                                  : color)),
+                                    ]),
+                              ]),
+                            ),""",
+    """                            child: Padding(
+                              padding:
+                                  const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(children: [
+                                      _initialAvatar(c.name, color),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(c.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                fontSize: 16,
+                                                fontWeight: FontWeight.w800,
+                                                color: _ink)),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.end,
+                                          children: [
+                                            const Text('Saldo em aberto',
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                style: TextStyle(
+                                                    color: _muted,
+                                                    fontSize: 10.5)),
+                                            Text(money.format(balance),
+                                                maxLines: 1,
+                                                softWrap: false,
+                                                style: TextStyle(
+                                                    fontSize: 17,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: settled
+                                                        ? _statusGrey
+                                                        : color)),
+                                          ]),
+                                    ]),
+                                    const SizedBox(height: 7),
+                                    Row(children: [
+                                      Flexible(
+                                          child:
+                                              _statusPill(statusLine, color)),
+                                    ]),
+                                  ]),
+                            ),""",
+    "card de cliente sem sobreposição",
+)
+# Pílula à prova de sobreposição em qualquer lugar: a largura do
+# texto é limitada pelo espaço que o pai realmente oferece (card de
+# cliente, cabeçalho do detalhe, card de compra); sem limite do pai,
+# vale o teto de 230. O texto trunca com reticências, nunca vaza.
+_rep171(
+    """Widget _statusPill(String label, Color color, {bool onDark = false}) =>
+    Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: onDark ? Colors.white.withOpacity(.20) : color.withOpacity(.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+            color: onDark ? Colors.white38 : color.withOpacity(.35)),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(
+              color: onDark ? Colors.white : color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Flexible(
+          child: Text(label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: onDark ? Colors.white : color)),
+        ),
+      ]),
+    );""",
+    """Widget _statusPill(String label, Color color, {bool onDark = false}) =>
+    LayoutBuilder(builder: (context, constraints) {
+      final maxTextWidth = constraints.hasBoundedWidth
+          ? (constraints.maxWidth - 30).clamp(24.0, 230.0)
+          : 230.0;
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color:
+              onDark ? Colors.white.withOpacity(.20) : color.withOpacity(.12),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+              color: onDark ? Colors.white38 : color.withOpacity(.35)),
+        ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+                color: onDark ? Colors.white : color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxTextWidth),
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: onDark ? Colors.white : color)),
+          ),
+        ]),
+      );
+    });""",
+    "pílula limitada ao espaço disponível",
+)
+
+# Detalhe do cliente: cabeçalho e compras compactos; saldo e pílula
+# em linhas que não se cobrem (saldo flexível truncando, pílula com
+# largura própria limitada).
+_rep171(
+    """        body: ListView(padding: const EdgeInsets.all(16), children: [
+          Container(
+            padding: const EdgeInsets.all(18),""",
+    """        body: ListView(padding: const EdgeInsets.all(14), children: [
+          Container(
+            padding: const EdgeInsets.all(15),""",
+    "cabeçalho do detalhe compacto",
+)
+_rep171(
+    """                    CircleAvatar(
+                      radius: 26,""",
+    """                    CircleAvatar(
+                      radius: 22,""",
+    "avatar do detalhe menor",
+)
+_rep171(
+    """                          style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),""",
+    """                          style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),""",
+    "inicial do detalhe menor",
+)
+_rep171(
+    """                                style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white)),""",
+    """                                style: const TextStyle(
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white)),""",
+    "nome no detalhe menor",
+)
+_rep171(
+    """                                    style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 13.5)),""",
+    """                                    style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 12.5)),""",
+    "WhatsApp no detalhe menor",
+)
+_rep171(
+    """                  const SizedBox(height: 16),
+                  const Text('SALDO EM ABERTO',""",
+    """                  const SizedBox(height: 12),
+                  const Text('SALDO EM ABERTO',""",
+    "respiro do saldo no detalhe",
+)
+_rep171(
+    """                          style: const TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),""",
+    """                          style: const TextStyle(
+                              fontSize: 27,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white)),""",
+    "saldo no detalhe menor",
+)
+_rep171(
+    "const Text('Compras e pagamentos', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: _ink)),",
+    "const Text('Compras e pagamentos', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: _ink)),",
+    "título compras e pagamentos menor",
+)
+_rep171(
+    """            return Card(color: Colors.white, child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),""",
+    """            return Card(color: Colors.white, child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 11, 14, 6),""",
+    "card de compra compacto",
+)
+_rep171(
+    """                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: _ink))),""",
+    """                      style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: _ink))),""",
+    "descrição da compra menor",
+)
+_rep171(
+    """                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _ink)),""",
+    """                      style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: _ink)),""",
+    "valor da compra menor",
+)
+_rep171(
+    """                        style: const TextStyle(
+                            color: _muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600)),""",
+    """                        style: const TextStyle(
+                            color: _muted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600)),""",
+    "vencimento da compra menor",
+)
+# Gestão e precificação compactas.
+_rep171(
+    """  Widget _sectionTitle(String title) => Padding(
+        padding: const EdgeInsets.only(top: 26, bottom: 12),
+        child: Row(children: [
+          Container(
+            width: 5,
+            height: 24,""",
+    """  Widget _sectionTitle(String title) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 9),
+        child: Row(children: [
+          Container(
+            width: 5,
+            height: 20,""",
+    "títulos de seção compactos",
+)
+_rep_all171(
+    """                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    color: _ink)),""",
+    """                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: _ink)),""",
+    "títulos da Gestão menores",
+)
+_rep171(
+    """        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+              color: const Color(0xFFE5F5E9),""",
+    """        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+              color: const Color(0xFFE5F5E9),""",
+    "resultado da precificação compacto",
+)
+_rep171(
+    """                style: const TextStyle(
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF176B37))),""",
+    """                style: const TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF176B37))),""",
+    "preço sugerido menor",
+)
+
+# Vendas compactas: cabeçalho, total do período e linhas.
+_rep171(
+    """            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),""",
+    """            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),""",
+    "cabeçalho de Vendas compacto",
+)
+_rep171(
+    """                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 36,
+                            fontWeight: FontWeight.w800)),""",
+    """                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 29,
+                            fontWeight: FontWeight.w800)),""",
+    "vendas de hoje menor",
+)
+_rep171(
+    """                    style: const TextStyle(
+                        fontSize: 16, fontWeight: FontWeight.bold)),""",
+    """                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.bold)),""",
+    "rótulo do período menor",
+)
+_rep171(
+    """                    child: Text('Total do período',
+                        style: TextStyle(fontSize: 16)),""",
+    """                    child: Text('Total do período',
+                        style: TextStyle(fontSize: 14.5)),""",
+    "rótulo total do período",
+)
+_rep171(
+    """                      style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                          color: _brandDark)),""",
+    """                      style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: _brandDark)),""",
+    "total do período menor",
+)
+_rep171(
+    """                                    style: TextStyle(fontSize: 16)),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(money.format(sale.amount),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: const TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600)),""",
+    """                                    style: TextStyle(fontSize: 14.5)),
+                              ),
+                              const SizedBox(width: 12),
+                              Text(money.format(sale.amount),
+                                  maxLines: 1,
+                                  softWrap: false,
+                                  style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w600)),""",
+    "linha de venda menor",
+)
+_rep171(
+    "                                  radius: 19),",
+    "                                  radius: 17),",
+    "ícone da venda menor",
+)
+
+# Diálogos: total do fiado, saldos do pagamento e botão de enviar
+# acompanham a redução (a conta continua bem visível).
+_rep171(
+    """                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: _brandDark)),""",
+    """                style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: _brandDark)),""",
+    "total do novo fiado menor",
+)
+_rep171(
+    """                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: _ink)),""",
+    """                      style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                          color: _ink)),""",
+    "saldo atual menor",
+)
+_rep171(
+    """                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: _brandDark)),""",
+    """                      style: const TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w800,
+                          color: _brandDark)),""",
+    "saldo que vai ficar menor",
+)
+_rep171(
+    """                  minimumSize: const Size.fromHeight(52),""",
+    """                  minimumSize: const Size.fromHeight(48),""",
+    "botão enviar no WhatsApp menor",
+)
+_rep171(
+    """                label: const Text('Enviar no WhatsApp',
+                    style: TextStyle(fontSize: 16)),""",
+    """                label: const Text('Enviar no WhatsApp',
+                    style: TextStyle(fontSize: 14.5)),""",
+    "texto enviar no WhatsApp menor",
+)
+
+_rep171(
+    """                child: Text('Estabelecimento e Pix',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: _ink)),""",
+    """                child: Text('Estabelecimento e Pix',
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: _ink)),""",
+    "título Estabelecimento e Pix menor",
+)
+_rep171(
+    """        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              _softIconCircle(Icons.pix, _brandDark),""",
+    """        child: Padding(
+          padding: const EdgeInsets.all(15),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              _softIconCircle(Icons.pix, _brandDark),""",
+    "card Estabelecimento e Pix compacto",
+)
+
+# Conferências finais e versão 1.7.1 sincronizada.
+for _needle171 in ("LayoutBuilder", "maxTextWidth", "Saldo em aberto",
+                   "Compra registrada", "Mensagem da última compra",
+                   "Lançar venda"):
+    if _needle171 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.7.1): {_needle171}")
+if "maxWidth: 230" in s:
+    raise SystemExit("Pílula antiga ainda presente (1.7.1).")
+if "'1.7.0'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.7.1).")
+s = s.replace("'1.7.0'", "'1.7.1'")
+_pubspec_171 = Path("pubspec.yaml")
+_p171 = _pubspec_171.read_text()
+if "version: 1.7.0+25" not in _p171:
+    raise SystemExit("Versão do pubspec não localizada (1.7.1).")
+_pubspec_171.write_text(_p171.replace("version: 1.7.0+25", "version: 1.7.1+26", 1))
+
 main.write_text(s)
-print("Versão 1.7.0: novo visual moderno no app inteiro (tema, cards, "
-      "pílulas de status, avatar, diálogos e estados vazios).")
+print("Versão 1.7.1: fonte menor no app inteiro e card de cliente "
+      "sem sobreposição entre status e saldo.")
