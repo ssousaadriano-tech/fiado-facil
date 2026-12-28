@@ -12233,7 +12233,7 @@ _rep191(
             icon: Icons.summarize_outlined,
             color: _ink,
             label: 'Total geral',
-            support: 'Vendas de hoje + Vencidos + Fiado\n'
+            support: 'Vendas de hoje + Vencidos + Fiado\\n'
                 '${money.format(salesTodayTotal)} + '
                 '${money.format(store.overdue)} + '
                 '${money.format(store.totalReceivable)}',
