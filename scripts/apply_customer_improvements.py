@@ -10820,3 +10820,1244 @@ _pubspec_180.write_text(_p180.replace("version: 1.7.1+26", "version: 1.8.0+27", 
 main.write_text(s)
 print("Versão 1.8.0: novo layout da Início (Total em fiado, Resumo "
       "de hoje, Contas do fiado, Atalhos e aviso de backup).")
+
+
+# --- 1.9.0: cards da Início por forma de recebimento, sem repetir.
+# Pedido dele com print da 1.8.0: verde Pix/Débito somando, laranja
+# Fiado somando os fiados, vermelho Vencidos, azul Cartão de crédito,
+# sem repetir valor em várias seções; clicar abre o relatório.
+# Forma de pagamento vira campo opcional ('method') em venda e em
+# pagamento de fiado: 'pix_debito', 'credito' ou 'dinheiro'. Venda ou
+# pagamento antigo sem o campo continua válido, entra como "Sem forma
+# registrada" no relatório e nunca é inventado dentro de Pix/Cartão.
+# Dinheiro não tem card próprio: aparece no relatório por forma e no
+# relatório de vendas, sem somar com categoria diferente.
+
+def _rep190(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.9.0): {label}")
+    s = s.replace(old, new, 1)
+
+# Modelos: campo opcional de forma de pagamento, compatível com
+# dados e backups antigos (campo ausente = sem forma registrada).
+_rep190(r'''class SaleRecord {
+  SaleRecord({required this.id, required this.amount, required this.date});
+  final String id;
+  double amount;
+  DateTime date;
+  Map<String, dynamic> toJson() =>
+      {'id': id, 'amount': amount, 'date': date.toIso8601String()};
+  factory SaleRecord.fromJson(Map<String, dynamic> j) => SaleRecord(
+    id: (j['id'] ?? '').toString(),
+    amount: (j['amount'] as num?)?.toDouble() ?? 0,
+    date: DateTime.tryParse((j['date'] ?? '').toString()) ?? DateTime.now());
+}
+
+class PaymentRecord {
+  PaymentRecord({required this.amount, required this.date});
+  final double amount;
+  final DateTime date;
+  Map<String, dynamic> toJson() => {'amount': amount, 'date': date.toIso8601String()};
+  factory PaymentRecord.fromJson(Map<String, dynamic> j) => PaymentRecord(
+    amount: (j['amount'] as num?)?.toDouble() ?? 0,
+    date: DateTime.tryParse((j['date'] ?? '').toString()) ?? DateTime.now());
+}
+''', r'''class SaleRecord {
+  SaleRecord(
+      {required this.id, required this.amount, required this.date, this.method});
+  final String id;
+  double amount;
+  DateTime date;
+
+  /// Forma de recebimento: 'pix_debito', 'credito', 'dinheiro' ou
+  /// null nas vendas antigas, de antes deste campo existir.
+  String? method;
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'amount': amount,
+        'date': date.toIso8601String(),
+        'method': method
+      };
+  factory SaleRecord.fromJson(Map<String, dynamic> j) => SaleRecord(
+      id: (j['id'] ?? '').toString(),
+      amount: (j['amount'] as num?)?.toDouble() ?? 0,
+      date: DateTime.tryParse((j['date'] ?? '').toString()) ?? DateTime.now(),
+      method: _validMethod(j['method']));
+}
+
+class PaymentRecord {
+  PaymentRecord({required this.amount, required this.date, this.method});
+  final double amount;
+  final DateTime date;
+
+  /// Forma de recebimento do pagamento, opcional como na venda.
+  final String? method;
+  Map<String, dynamic> toJson() =>
+      {'amount': amount, 'date': date.toIso8601String(), 'method': method};
+  factory PaymentRecord.fromJson(Map<String, dynamic> j) => PaymentRecord(
+      amount: (j['amount'] as num?)?.toDouble() ?? 0,
+      date: DateTime.tryParse((j['date'] ?? '').toString()) ?? DateTime.now(),
+      method: _validMethod(j['method']));
+}
+
+/// Formas de recebimento que a pessoa pode escolher ao lançar uma
+/// venda ou registrar um pagamento de fiado.
+const List<({String code, String label, IconData icon, Color color})>
+    _paymentMethods = [
+  (
+    code: 'pix_debito',
+    label: 'Pix / Débito',
+    icon: Icons.pix,
+    color: Color(0xFF0B7A3E)
+  ),
+  (
+    code: 'credito',
+    label: 'Cartão de crédito',
+    icon: Icons.credit_card_outlined,
+    color: Color(0xFF1565C0)
+  ),
+  (
+    code: 'dinheiro',
+    label: 'Dinheiro',
+    icon: Icons.payments_outlined,
+    color: Color(0xFF00897B)
+  ),
+];
+
+/// Só aceita código conhecido; qualquer outra coisa (inclusive campo
+/// ausente em dado antigo) vira null = sem forma registrada.
+String? _validMethod(Object? value) => switch (value) {
+      'pix_debito' || 'credito' || 'dinheiro' => value as String,
+      _ => null,
+    };
+
+String _methodLabel(String? code) => switch (code) {
+      'pix_debito' => 'Pix / Débito',
+      'credito' => 'Cartão de crédito',
+      'dinheiro' => 'Dinheiro',
+      _ => 'Sem forma registrada',
+    };
+
+Color _methodColor(String? code) => switch (code) {
+      'pix_debito' => const Color(0xFF0B7A3E),
+      'credito' => const Color(0xFF1565C0),
+      'dinheiro' => const Color(0xFF00897B),
+      _ => const Color(0xFF757575),
+    };
+
+IconData _methodIcon(String? code) => switch (code) {
+      'pix_debito' => Icons.pix,
+      'credito' => Icons.credit_card_outlined,
+      'dinheiro' => Icons.payments_outlined,
+      _ => Icons.help_outline,
+    };
+
+/// Botões de escolha da forma de recebimento, usados no lançamento
+/// de venda e no registro de pagamento.
+Widget _methodChips(
+    {required String? selected,
+    required ValueChanged<String?> onChanged,
+    bool includeUnregistered = false}) {
+  Widget chip(String? code, String label, IconData icon, Color color) =>
+      ChoiceChip(
+        label: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: 5),
+          Text(label),
+        ]),
+        selected: selected == code,
+        selectedColor: color.withOpacity(.16),
+        side: BorderSide(
+            color: selected == code ? color.withOpacity(.65) : _line),
+        showCheckmark: false,
+        onSelected: (_) => onChanged(code),
+      );
+  return Wrap(spacing: 8, runSpacing: 8, children: [
+    for (final method in _paymentMethods)
+      chip(method.code, method.label, method.icon, method.color),
+    if (includeUnregistered)
+      chip(null, 'Sem forma registrada', Icons.help_outline,
+          const Color(0xFF757575)),
+  ]);
+}
+''', "modelos de venda/pagamento")
+
+# Store: gravar a forma escolhida.
+_rep190(r'''  void addSale(double amount, DateTime date) {
+    sales.add(SaleRecord(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        amount: amount,
+        date: _dateOnly(date)));
+    save();
+  }
+
+  void updateSale(SaleRecord sale, double amount, DateTime date) {
+    sale.amount = amount;
+    sale.date = _dateOnly(date);
+    save();
+  }''', r'''  void addSale(double amount, DateTime date, {String? method}) {
+    sales.add(SaleRecord(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        amount: amount,
+        date: _dateOnly(date),
+        method: _validMethod(method)));
+    save();
+  }
+
+  void updateSale(SaleRecord sale, double amount, DateTime date,
+      {String? method}) {
+    sale.amount = amount;
+    sale.date = _dateOnly(date);
+    sale.method = _validMethod(method);
+    save();
+  }''', "addSale/updateSale")
+
+_rep190(r'''  void pay(Debt debt, double amount, {DateTime? date}) {
+    final before = debt.paid;
+    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();
+    final applied = debt.paid - before;
+    if (applied > 0) {
+      debt.payments.add(PaymentRecord(amount: applied, date: date ?? DateTime.now()));
+    }
+    save();
+  }''', r'''  void pay(Debt debt, double amount, {DateTime? date, String? method}) {
+    final before = debt.paid;
+    debt.paid = (debt.paid + amount).clamp(0, debt.amount).toDouble();
+    final applied = debt.paid - before;
+    if (applied > 0) {
+      debt.payments.add(PaymentRecord(
+          amount: applied,
+          date: date ?? DateTime.now(),
+          method: _validMethod(method)));
+    }
+    save();
+  }''', "pay")
+
+# Início nova: 4 cards coloridos, sem repetir valor em outra seção.
+# Atalhos, Novo fiado/Novo cliente e aviso de backup continuam.
+_dashboard190 = r'''class DashboardPage extends StatelessWidget {
+  const DashboardPage(
+      {super.key,
+      required this.store,
+      required this.onNavigate,
+      required this.onOpenCustomers});
+  final AppStore store;
+  final ValueChanged<int> onNavigate;
+  final ValueChanged<String> onOpenCustomers;
+
+  /// Quanto entrou hoje numa forma de recebimento: vendas lançadas
+  /// hoje nessa forma + pagamentos de fiado recebidos hoje nela.
+  /// Venda/pagamento antigo sem forma não entra em card nenhum.
+  double _receivedToday(String method, DateTime today) {
+    final fromSales = store.sales
+        .where((v) => v.method == method && _dateOnly(v.date) == today)
+        .fold(0.0, (sum, v) => sum + v.amount);
+    final fromPayments = store.debts.fold(
+        0.0,
+        (sum, d) =>
+            sum +
+            d.payments
+                .where((p) =>
+                    p.method == method && _dateOnly(p.date) == today)
+                .fold(0.0, (s, p) => s + p.amount));
+    return fromSales + fromPayments;
+  }
+
+  /// Card colorido principal da Início: ícone ao lado, rótulo, valor
+  /// somado e linha de apoio. Tocar abre o relatório da categoria.
+  Widget _moneyCard(
+      {required IconData icon,
+      required String label,
+      required double value,
+      required String support,
+      required List<Color> colors,
+      required VoidCallback onTap}) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: colors),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+              color: colors.last.withOpacity(.28),
+              blurRadius: 14,
+              offset: const Offset(0, 6))
+        ],
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(22),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(22),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    const SizedBox(width: 6),
+                    CircleAvatar(
+                      radius: 17,
+                      backgroundColor: Colors.white.withOpacity(.20),
+                      child: Icon(icon, color: Colors.white, size: 19),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(money.format(value),
+                        maxLines: 1,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800)),
+                  ),
+                  const SizedBox(height: 5),
+                  Text(support,
+                      maxLines: 2,
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 12, height: 1.25)),
+                ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final today = _dateOnly(DateTime.now());
+    final open = store.debts.where((d) => d.balance > 0).toList();
+    final openCustomers = open.map((d) => d.customerId).toSet().length;
+    final overdueDebts =
+        open.where((d) => d.status == 'Vencido').toList();
+    final overdueCustomers =
+        overdueDebts.map((d) => d.customerId).toSet().length;
+    final needsBackup = store.lastBackupAt == null ||
+        DateTime.now().difference(store.lastBackupAt!).inDays >= 7;
+    void openMethodReport(String method) =>
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => MethodReportPage(store: store, method: method)));
+    return ListView(padding: const EdgeInsets.all(14), children: [
+      // Quatro cards, um valor em cada um, sem repetir em outra seção:
+      // verde Pix/Débito de hoje, laranja Fiado em aberto, vermelho
+      // Vencidos (parte do fiado) e azul Cartão de crédito de hoje.
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child: _moneyCard(
+          icon: Icons.pix,
+          label: 'Pix / Débito',
+          value: _receivedToday('pix_debito', today),
+          support: 'Recebido hoje\nToque para ver o relatório',
+          colors: const [Color(0xFF055C2B), Color(0xFF0E9F4E)],
+          onTap: () => openMethodReport('pix_debito'),
+        )),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _moneyCard(
+          icon: Icons.receipt_long_outlined,
+          label: 'Fiado',
+          value: store.totalReceivable,
+          support: open.isEmpty
+              ? 'Nenhum fiado em aberto'
+              : '${open.length} ${open.length == 1 ? 'lançamento' : 'lançamentos'} em aberto\n'
+                  '$openCustomers ${openCustomers == 1 ? 'cliente devendo' : 'clientes devendo'}',
+          colors: const [Color(0xFFE65100), Color(0xFFFB8C00)],
+          onTap: () => onOpenCustomers('abertos'),
+        )),
+      ]),
+      const SizedBox(height: 10),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child: _moneyCard(
+          icon: Icons.warning_amber_outlined,
+          label: 'Vencidos',
+          value: store.overdue,
+          support: overdueDebts.isEmpty
+              ? 'Nada vencido\nParte do fiado'
+              : 'Parte do fiado\n${overdueDebts.length} ${overdueDebts.length == 1 ? 'lançamento' : 'lançamentos'} • '
+                  '$overdueCustomers ${overdueCustomers == 1 ? 'cliente' : 'clientes'}',
+          colors: const [Color(0xFFB71C1C), Color(0xFFE53935)],
+          onTap: () => onOpenCustomers('atrasados'),
+        )),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _moneyCard(
+          icon: Icons.credit_card_outlined,
+          label: 'Cartão de crédito',
+          value: _receivedToday('credito', today),
+          support: 'Recebido hoje\nToque para ver o relatório',
+          colors: const [Color(0xFF0D47A1), Color(0xFF1E88E5)],
+          onTap: () => openMethodReport('credito'),
+        )),
+      ]),
+      const SizedBox(height: 18),
+      const Text('Atalhos',
+          style: TextStyle(
+              fontSize: 17, fontWeight: FontWeight.w800, color: _ink)),
+      const SizedBox(height: 10),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child: _shortcutCard(Icons.add, _brandGreen, 'Nova venda',
+                () => _addSale(context, store))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _shortcutCard(Icons.people_outline,
+                const Color(0xFF1565C0), 'Clientes',
+                () => onOpenCustomers('todos'))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _shortcutCard(
+                Icons.bar_chart_outlined,
+                const Color(0xFF6A1B9A),
+                'Relatórios',
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => ReportsPage(
+                        store: store,
+                        onNavigate: onNavigate,
+                        onOpenCustomers: onOpenCustomers))))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _shortcutCard(Icons.settings_outlined, _muted,
+                'Configurações', () => onNavigate(3))),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: () => _addDebt(context, store),
+            icon: const Icon(Icons.add_card, size: 19),
+            label: const Text('Novo fiado'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _addCustomer(context, store),
+            icon: const Icon(Icons.person_add_alt, size: 19),
+            label: const Text('Novo cliente'),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 14),
+      if (needsBackup)
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E0),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFFFE0B2)),
+          ),
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            leading: _softIconCircle(
+                Icons.cloud_upload_outlined, const Color(0xFFEF6C00)),
+            title: Text(
+                store.lastBackupAt == null
+                    ? 'Você ainda não fez backup'
+                    : 'Último backup em ${dates.format(store.lastBackupAt!)}',
+                style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: _ink)),
+            subtitle: const Text(
+                'Faça backup para não perder seus dados se trocar ou perder o celular.',
+                style: TextStyle(fontSize: 12.5)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => onNavigate(3),
+          ),
+        )
+      else
+        Container(
+          decoration: BoxDecoration(
+            color: _brandLight,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFB9D8C2)),
+          ),
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+            leading: _softIconCircle(
+                Icons.cloud_done_outlined, _brandGreen, radius: 20),
+            title: Text(
+                'Backup feito em ${dates.format(store.lastBackupAt!)}',
+                style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: _brandDark)),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: () => onNavigate(3),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// Menu de relatórios, aberto pelo atalho Relatórios. É aqui que
+/// continuam alcançáveis os indicadores que saíram da Início para
+/// não repetir valor: dinheiro, sem forma registrada, já recebido,
+/// perto de vencer, a vencer e vendas do mês.
+class ReportsPage extends StatelessWidget {
+  const ReportsPage(
+      {super.key,
+      required this.store,
+      required this.onNavigate,
+      required this.onOpenCustomers});
+  final AppStore store;
+  final ValueChanged<int> onNavigate;
+  final ValueChanged<String> onOpenCustomers;
+
+  @override
+  Widget build(BuildContext context) {
+    void openMethod(String method) =>
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => MethodReportPage(store: store, method: method)));
+    void openCustomers(String filter) {
+      Navigator.of(context).pop();
+      onOpenCustomers(filter);
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Relatórios')),
+      body: ListView(padding: const EdgeInsets.all(14), children: [
+        _actionTile(context, Icons.pix, 'Pix / Débito',
+            'Vendas e pagamentos recebidos nessa forma',
+            () => openMethod('pix_debito')),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.credit_card_outlined, 'Cartão de crédito',
+            'Vendas e pagamentos recebidos no cartão',
+            () => openMethod('credito')),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.payments_outlined, 'Dinheiro',
+            'Recebido em dinheiro, sem card na Início',
+            () => openMethod('dinheiro')),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.help_outline, 'Sem forma registrada',
+            'Vendas e pagamentos antigos, de antes da forma de pagamento',
+            () => openMethod('sem_forma')),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.bar_chart_outlined,
+            'Vendas e recebimentos', 'Tudo junto, com a soma por forma',
+            () => openMethod('todas')),
+        const SizedBox(height: 8),
+        _actionTile(
+            context,
+            Icons.check_circle_outline,
+            'Pagamentos recebidos',
+            'Já recebido de fiado: ${money.format(store.received)}',
+            () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => PaymentsPage(store: store)))),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.calendar_month_outlined, 'Perto de vencer',
+            'Clientes com vencimento próximo ou hoje',
+            () => openCustomers('perto')),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.event_available_outlined, 'A vencer',
+            'Clientes em dia, com fiado a vencer',
+            () => openCustomers('emdia')),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.point_of_sale_outlined, 'Vendas do mês',
+            'Abre a aba Vendas com o relatório por período', () {
+          Navigator.of(context).pop();
+          onNavigate(1);
+        }),
+        const SizedBox(height: 8),
+        _actionTile(context, Icons.people_outline, 'Clientes',
+            '${store.customers.length} cliente(s) cadastrado(s)',
+            () => openCustomers('todos')),
+      ]),
+    );
+  }
+}
+
+/// Relatório de uma forma de recebimento: lista o que compõe a soma
+/// do card (vendas + pagamentos de fiado), com navegação
+/// Dia/Semana/Mês e compartilhamento em texto.
+class MethodReportPage extends StatefulWidget {
+  const MethodReportPage(
+      {super.key, required this.store, required this.method});
+  final AppStore store;
+
+  /// 'pix_debito', 'credito', 'dinheiro', 'sem_forma' ou 'todas'.
+  final String method;
+  @override
+  State<MethodReportPage> createState() => _MethodReportPageState();
+}
+
+class _MethodReportPageState extends State<MethodReportPage> {
+  String _period = 'dia';
+  DateTime _anchor = _dateOnly(DateTime.now());
+
+  String get _title => widget.method == 'todas'
+      ? 'Vendas e recebimentos'
+      : _methodLabel(widget.method == 'sem_forma' ? null : widget.method);
+
+  Color get _color => widget.method == 'todas'
+      ? _brandGreen
+      : _methodColor(widget.method == 'sem_forma' ? null : widget.method);
+
+  ({DateTime start, DateTime end}) get _range {
+    final a = _dateOnly(_anchor);
+    switch (_period) {
+      case 'semana':
+        final monday = a.subtract(Duration(days: a.weekday - 1));
+        return (start: monday, end: monday.add(const Duration(days: 7)));
+      case 'mes':
+        return (
+          start: DateTime(a.year, a.month, 1),
+          end: DateTime(a.year, a.month + 1, 1),
+        );
+      default:
+        return (start: a, end: a.add(const Duration(days: 1)));
+    }
+  }
+
+  String get _periodLabel {
+    final range = _range;
+    switch (_period) {
+      case 'semana':
+        final sunday = range.end.subtract(const Duration(days: 1));
+        return '${dates.format(range.start)} a ${dates.format(sunday)}';
+      case 'mes':
+        final month = _monthNames[range.start.month - 1];
+        return '${month[0].toUpperCase()}${month.substring(1)} de ${range.start.year}';
+      default:
+        return _saleDayLabel(range.start);
+    }
+  }
+
+  bool get _isCurrentPeriod {
+    final today = _dateOnly(DateTime.now());
+    final range = _range;
+    return !today.isBefore(range.start) && today.isBefore(range.end);
+  }
+
+  void _move(int direction) {
+    setState(() {
+      final a = _dateOnly(_anchor);
+      switch (_period) {
+        case 'semana':
+          _anchor = a.add(Duration(days: 7 * direction));
+          break;
+        case 'mes':
+          _anchor = DateTime(a.year, a.month + direction, 1);
+          break;
+        default:
+          _anchor = a.add(Duration(days: direction));
+      }
+    });
+  }
+
+  bool _matches(String? method) =>
+      widget.method == 'todas' ||
+      method == widget.method ||
+      (widget.method == 'sem_forma' && method == null);
+
+  List<({DateTime date, double amount, String title, String subtitle, String? method})>
+      get _entries {
+    final range = _range;
+    bool inRange(DateTime date) {
+      final d = _dateOnly(date);
+      return !d.isBefore(range.start) && d.isBefore(range.end);
+    }
+
+    final entries =
+        <({DateTime date, double amount, String title, String subtitle, String? method})>[];
+    for (final sale in widget.store.sales) {
+      if (inRange(sale.date) && _matches(sale.method)) {
+        entries.add((
+          date: sale.date,
+          amount: sale.amount,
+          title: 'Venda',
+          subtitle: _methodLabel(sale.method),
+          method: sale.method
+        ));
+      }
+    }
+    for (final debt in widget.store.debts) {
+      for (final payment in debt.payments) {
+        if (inRange(payment.date) && _matches(payment.method)) {
+          entries.add((
+            date: payment.date,
+            amount: payment.amount,
+            title: 'Pagamento de fiado',
+            subtitle:
+                '${widget.store.customerName(debt.customerId)} • ${debt.description}',
+            method: payment.method
+          ));
+        }
+      }
+    }
+    entries.sort((a, b) => b.date.compareTo(a.date));
+    return entries;
+  }
+
+  String _reportText(
+      List<({DateTime date, double amount, String title, String subtitle, String? method})>
+          entries,
+      double total) {
+    final buffer = StringBuffer()
+      ..writeln(
+          '*Relatório — $_title${widget.store.shopName.trim().isEmpty ? '' : ' — ${widget.store.shopName.trim()}'}*')
+      ..writeln('Período: $_periodLabel')
+      ..writeln('------------------------------');
+    if (entries.isEmpty) {
+      buffer.writeln('Nenhum recebimento neste período.');
+    }
+    final chronological = [...entries]
+      ..sort((a, b) => a.date.compareTo(b.date));
+    for (final entry in chronological) {
+      buffer.writeln('${dates.format(entry.date)} — ${entry.title}'
+          '${widget.method == 'todas' ? ' (${_methodLabel(entry.method)})' : ''}'
+          ': ${money.format(entry.amount)}');
+      if (entry.title == 'Pagamento de fiado') {
+        buffer.writeln('  ${entry.subtitle}');
+      }
+    }
+    buffer.writeln('------------------------------');
+    if (widget.method == 'todas') {
+      for (final code in <String?>['pix_debito', 'credito', 'dinheiro', null]) {
+        final subtotal = entries
+            .where((e) => e.method == code)
+            .fold(0.0, (sum, e) => sum + e.amount);
+        if (subtotal > 0) {
+          buffer.writeln('${_methodLabel(code)}: ${money.format(subtotal)}');
+        }
+      }
+    }
+    buffer.writeln('*Total do período: ${money.format(total)}*');
+    return buffer.toString().trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.store,
+      builder: (context, _) {
+        final entries = _entries;
+        final total = entries.fold(0.0, (sum, e) => sum + e.amount);
+        return Scaffold(
+          appBar: AppBar(title: Text(_title), actions: [
+            IconButton(
+              tooltip: 'Compartilhar relatório',
+              icon: const Icon(Icons.share),
+              onPressed: () => _shareTextDialog(
+                  context, 'Relatório — $_title', _reportText(entries, total)),
+            ),
+          ]),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 32),
+            children: [
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: _color.withOpacity(.12),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: _color.withOpacity(.35)),
+                ),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        _softIconCircle(
+                            widget.method == 'todas'
+                                ? Icons.bar_chart_outlined
+                                : _methodIcon(widget.method == 'sem_forma'
+                                    ? null
+                                    : widget.method),
+                            _color,
+                            radius: 19),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                              _period == 'dia' && _isCurrentPeriod
+                                  ? 'Recebido hoje'
+                                  : 'Total do período',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: _color)),
+                        ),
+                      ]),
+                      const SizedBox(height: 8),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(money.format(total),
+                            maxLines: 1,
+                            style: TextStyle(
+                                fontSize: 27,
+                                fontWeight: FontWeight.w800,
+                                color: _color)),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                          entries.length == 1
+                              ? '1 recebimento neste período'
+                              : '${entries.length} recebimentos neste período',
+                          style:
+                              const TextStyle(fontSize: 12.5, color: _muted)),
+                      if (widget.method == 'sem_forma') ...[
+                        const SizedBox(height: 6),
+                        const Text(
+                            'São vendas e pagamentos antigos, de antes da '
+                            'forma de pagamento. Edite uma venda na aba '
+                            'Vendas para classificar.',
+                            style: TextStyle(fontSize: 12.5, color: _muted)),
+                      ],
+                      if (widget.method == 'dinheiro') ...[
+                        const SizedBox(height: 6),
+                        const Text(
+                            'Dinheiro não tem card na Início; aparece aqui '
+                            'e no relatório de vendas.',
+                            style: TextStyle(fontSize: 12.5, color: _muted)),
+                      ],
+                    ]),
+              ),
+              const SizedBox(height: 14),
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(value: 'dia', label: Text('Dia')),
+                  ButtonSegment(value: 'semana', label: Text('Semana')),
+                  ButtonSegment(value: 'mes', label: Text('Mês')),
+                ],
+                selected: {_period},
+                onSelectionChanged: (selected) =>
+                    setState(() => _period = selected.first),
+              ),
+              const SizedBox(height: 6),
+              Row(children: [
+                IconButton(
+                  tooltip: 'Período anterior',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () => _move(-1),
+                ),
+                Expanded(
+                  child: Text(_periodLabel,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.bold)),
+                ),
+                IconButton(
+                  tooltip: 'Próximo período',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () => _move(1),
+                ),
+              ]),
+              if (!_isCurrentPeriod)
+                Align(
+                  child: TextButton(
+                    onPressed: () =>
+                        setState(() => _anchor = _dateOnly(DateTime.now())),
+                    child: const Text('Voltar para hoje'),
+                  ),
+                ),
+              const SizedBox(height: 6),
+              if (entries.isEmpty)
+                _emptyState(Icons.receipt_long_outlined,
+                    'Nenhum recebimento neste período',
+                    'Quando entrar valor nessa forma, ele aparece aqui e soma no card.')
+              else
+                for (final entry in entries)
+                  Card(
+                    color: Colors.white,
+                    child: ListTile(
+                      leading: _softIconCircle(
+                          entry.title == 'Venda'
+                              ? Icons.point_of_sale_outlined
+                              : Icons.payments_outlined,
+                          _methodColor(entry.method),
+                          radius: 19),
+                      title: Text(entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontSize: 14.5, fontWeight: FontWeight.w700)),
+                      subtitle: Text(
+                          '${dates.format(entry.date)} • ${entry.subtitle}',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12.5)),
+                      trailing: Text(money.format(entry.amount),
+                          style: const TextStyle(
+                              fontSize: 14.5, fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: () => _shareTextDialog(context,
+                    'Relatório — $_title', _reportText(entries, total)),
+                icon: const Icon(Icons.share),
+                label: const Text('Compartilhar relatório'),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+'''
+_dashboard_pat190 = re.compile(
+    r"class DashboardPage extends StatelessWidget \{.*?\n(?=/// Card branco de atalho)",
+    re.S)
+if not _dashboard_pat190.search(s):
+    raise SystemExit("Bloco da Início não localizado (1.9.0).")
+s = _dashboard_pat190.sub(lambda _m: _dashboard190, s, count=1)
+
+# Filtro "Devendo" (só quem tem saldo), destino do card Fiado.
+_rep190("      if (_filter == 'quitados' && group.balance > 0) continue;",
+        "      if (_filter == 'quitados' && group.balance > 0) continue;\n"
+        "      if (_filter == 'abertos' && group.balance <= 0) continue;",
+        "filtro abertos")
+_rep190("""              _filterChip('todos', 'Todos'),
+              const SizedBox(width: 8),""",
+        """              _filterChip('todos', 'Todos'),
+              const SizedBox(width: 8),
+              _filterChip('abertos', 'Devendo', _statusOrange),
+              const SizedBox(width: 8),""",
+        "chip Devendo")
+
+# Lançar/editar venda: escolher como recebeu. Venda nova exige a
+# escolha (sem padrão escondido); editar venda antiga pode manter
+# "Sem forma registrada" ou classificar.
+_rep190(r'''  var date = existing?.date ?? _dateOnly(DateTime.now());
+  String? error;''',
+        r'''  var date = existing?.date ?? _dateOnly(DateTime.now());
+  String? method = existing?.method;
+  String? error;''',
+        "método no diálogo de venda")
+_rep190(r'''        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: value,''',
+        r'''        content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: value,''',
+        "rolagem no diálogo de venda")
+_rep190(r'''              child: Text(dates.format(date)),
+            ),
+          ]),
+          if (error != null)''',
+        r'''              child: Text(dates.format(date)),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Como recebeu?',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: _methodChips(
+              selected: method,
+              includeUnregistered: existing != null,
+              onChanged: (value) => setDialogState(() {
+                method = value;
+                error = null;
+              }),
+            ),
+          ),
+          const SizedBox(height: 6),
+          if (error != null)''',
+        "escolha de forma na venda")
+_rep190(r'''            child: const Text('Salvar venda'),''',
+        r'''            child: const Text('Salvar venda'),''',
+        "botão salvar venda")
+# Fecha o SingleChildScrollView aberto acima: o conteúdo termina
+# antes de actions, com o fechamento da Column.
+_rep190(r'''                  style: const TextStyle(color: Colors.red, fontSize: 13)),
+            ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final parsed = _parseMoneyInput(value.text);
+              if (parsed == null || parsed <= 0) {
+                setDialogState(
+                    () => error = 'Coloque um valor maior que zero.');
+                return;
+              }
+              if (existing == null) {
+                store.addSale(parsed, date);
+              } else {
+                store.updateSale(existing, parsed, date);
+              }
+              Navigator.pop(dialogContext);
+            },''',
+        r'''                  style: const TextStyle(color: Colors.red, fontSize: 13)),
+            ),
+        ])),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final parsed = _parseMoneyInput(value.text);
+              if (parsed == null || parsed <= 0) {
+                setDialogState(
+                    () => error = 'Coloque um valor maior que zero.');
+                return;
+              }
+              if (existing == null && method == null) {
+                setDialogState(() => error =
+                    'Escolha como recebeu: Pix / Débito, cartão de crédito ou dinheiro.');
+                return;
+              }
+              if (existing == null) {
+                store.addSale(parsed, date, method: method);
+              } else {
+                store.updateSale(existing, parsed, date, method: method);
+              }
+              Navigator.pop(dialogContext);
+            },''',
+        "salvar venda com forma")
+
+# Registrar pagamento: forma opcional, para somar no card certo.
+_rep190(r'''Future<({double amount, DateTime date})?> _paymentDialog(BuildContext context,
+    {required String title, required double balance, String? subtitle}) async {
+  final controller = TextEditingController(
+      text: balance.toStringAsFixed(2).replaceAll('.', ','));
+  DateTime date = DateTime.now();
+  String? error;
+  final result = await showDialog<({double amount, DateTime date})>(''',
+        r'''Future<({double amount, DateTime date, String? method})?> _paymentDialog(
+    BuildContext context,
+    {required String title, required double balance, String? subtitle}) async {
+  final controller = TextEditingController(
+      text: balance.toStringAsFixed(2).replaceAll('.', ','));
+  DateTime date = DateTime.now();
+  String? method;
+  String? error;
+  final result =
+      await showDialog<({double amount, DateTime date, String? method})>(''',
+        "assinatura do diálogo de pagamento")
+_rep190(r'''                  }, child: Text(dates.format(date))),
+                ]),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: _brandLight,''',
+        r'''                  }, child: Text(dates.format(date))),
+                ]),
+                const SizedBox(height: 6),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text('Como recebeu? (para somar no card da Início)',
+                      style: TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700)),
+                ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: _methodChips(
+                    selected: method,
+                    onChanged: (value) => set(() => method = value),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: _brandLight,''',
+        "escolha de forma no pagamento")
+_rep190("                    Navigator.pop(ctx, (amount: value, date: date));",
+        "                    Navigator.pop(\n"
+        "                        ctx, (amount: value, date: date, method: method));",
+        "retorno do pagamento com forma")
+_rep190("  store.pay(debt, payment.amount, date: payment.date);",
+        "  store.pay(debt, payment.amount,\n"
+        "      date: payment.date, method: payment.method);",
+        "pay por compra")
+_rep190("    store.pay(debt, applied, date: payment.date);",
+        "    store.pay(debt, applied, date: payment.date, method: payment.method);",
+        "pay por cliente")
+_rep190(r'''      _fullStatementText(store, customer,
+          justPaid: applied, paidDate: payment.date),''',
+        r'''      _fullStatementText(store, customer,
+          justPaid: applied,
+          paidDate: payment.date,
+          justPaidMethod: payment.method),''',
+        "relatório do pagamento por compra")
+_rep190(r'''      _fullStatementText(store, customer,
+          justPaid: totalApplied, paidDate: payment.date),''',
+        r'''      _fullStatementText(store, customer,
+          justPaid: totalApplied,
+          paidDate: payment.date,
+          justPaidMethod: payment.method),''',
+        "relatório do pagamento por cliente")
+
+# Relatório completo ao pagar: forma do pagamento nas linhas.
+_rep190(r'''String _fullStatementText(AppStore store, Customer customer,
+    {double? justPaid, DateTime? paidDate}) {''',
+        r'''String _fullStatementText(AppStore store, Customer customer,
+    {double? justPaid, DateTime? paidDate, String? justPaidMethod}) {''',
+        "assinatura do relatório completo")
+_rep190("  final payments = <({DateTime date, double amount})>[];",
+        "  final payments = <({DateTime date, double amount, String? method})>[];",
+        "pagamentos do relatório completo")
+_rep190("      payments.add((date: p.date, amount: p.amount));",
+        "      payments.add((date: p.date, amount: p.amount, method: p.method));",
+        "forma no pagamento do relatório")
+_rep190(r'''      ..writeln('Pagamento registrado: ${money.format(justPaid)}'
+          '${paidDate == null ? '' : ' em ${dates.format(paidDate)}'}');''',
+        r'''      ..writeln('Pagamento registrado: ${money.format(justPaid)}'
+          '${paidDate == null ? '' : ' em ${dates.format(paidDate)}'}'
+          '${justPaidMethod == null ? '' : ' (${_methodLabel(justPaidMethod)})'}');''',
+        "forma no pagamento registrado")
+_rep190(r'''    buffer.writeln('• ${dates.format(p.date)} — ${money.format(p.amount)}');''',
+        r'''    buffer.writeln('• ${dates.format(p.date)} — ${money.format(p.amount)}'
+        '${p.method == null ? '' : ' (${_methodLabel(p.method)})'}');''',
+        "forma nas linhas de pagamento")
+
+# Pagamentos recebidos e detalhe do cliente mostram a forma.
+_rep190(r'''                            subtitle: Text(
+                                '${dates.format(e.payment.date)} • ${e.debt.description}'),''',
+        r'''                            subtitle: Text(
+                                '${dates.format(e.payment.date)} • ${e.debt.description}'
+                                '${e.payment.method == null ? '' : ' • ${_methodLabel(e.payment.method)}'}'),''',
+        "forma em pagamentos recebidos")
+_rep190(r'''                ...([...d.payments]..sort((a, b) => a.date.compareTo(b.date))).map((p) => Text(
+                    'Pagamento em ${dates.format(p.date)}: ${money.format(p.amount)}',''',
+        r'''                ...([...d.payments]..sort((a, b) => a.date.compareTo(b.date))).map((p) => Text(
+                    'Pagamento em ${dates.format(p.date)}: ${money.format(p.amount)}'
+                    '${p.method == null ? '' : ' (${_methodLabel(p.method)})'}',''',
+        "forma no detalhe do cliente")
+
+# Aba Vendas: forma em cada lançamento, soma por forma no cabeçalho
+# de hoje e no relatório compartilhado.
+_rep190(r'''        final todayTotal =
+            todaySales.fold(0.0, (sum, v) => sum + v.amount);''',
+        r'''        final todayTotal =
+            todaySales.fold(0.0, (sum, v) => sum + v.amount);
+        final todayParts = <String>[];
+        for (final code in <String?>['pix_debito', 'credito', 'dinheiro', null]) {
+          final subtotal = todaySales
+              .where((v) => v.method == code)
+              .fold(0.0, (sum, v) => sum + v.amount);
+          if (subtotal > 0) {
+            todayParts.add('${_methodLabel(code)}: ${money.format(subtotal)}');
+          }
+        }
+        final todayBreakdown = todayParts.join(' • ');''',
+        "soma por forma nas vendas de hoje")
+_rep190(r'''                    Text(
+                        todaySales.length == 1
+                            ? '1 venda lançada hoje'
+                            : '${todaySales.length} vendas lançadas hoje',
+                        style: const TextStyle(color: Colors.white)),''',
+        r'''                    Text(
+                        todaySales.length == 1
+                            ? '1 venda lançada hoje'
+                            : '${todaySales.length} vendas lançadas hoje',
+                        style: const TextStyle(color: Colors.white)),
+                    if (todayBreakdown.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(todayBreakdown,
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 12.5)),
+                    ],''',
+        "formas no cabeçalho de vendas")
+_rep190(r'''    buffer
+      ..writeln('------------------------------')
+      ..writeln('*Total do período: ${money.format(total)}*');''',
+        r'''    buffer.writeln('------------------------------');
+    for (final code in <String?>['pix_debito', 'credito', 'dinheiro', null]) {
+      final subtotal = sales
+          .where((v) => v.method == code)
+          .fold(0.0, (sum, v) => sum + v.amount);
+      if (subtotal > 0) {
+        buffer.writeln('${_methodLabel(code)}: ${money.format(subtotal)}');
+      }
+    }
+    buffer.writeln('*Total do período: ${money.format(total)}*');''',
+        "formas no relatório de vendas")
+_rep190(r'''                              _softIconCircle(
+                                  Icons.point_of_sale_outlined, _brandGreen,
+                                  radius: 17),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Text('Venda',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(fontSize: 14.5)),
+                              ),''',
+        r'''                              _softIconCircle(_methodIcon(sale.method),
+                                  _methodColor(sale.method),
+                                  radius: 17),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      const Text('Venda',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 14.5)),
+                                      Text(_methodLabel(sale.method),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w700,
+                                              color:
+                                                  _methodColor(sale.method))),
+                                    ]),
+                              ),''',
+        "forma no lançamento de venda")
+
+# Conferências finais e versão 1.9.0 sincronizada.
+for _needle190 in ("Pix / Débito", "Cartão de crédito", "Vencidos",
+                   "Fiado", "Sem forma registrada", "Dinheiro",
+                   "Como recebeu?", "MethodReportPage", "ReportsPage",
+                   "Compra registrada", "Mensagem da última compra",
+                   "Você ainda não fez backup", "Novo fiado",
+                   "Novo cliente", "Atalhos"):
+    if _needle190 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.9.0): {_needle190}")
+for _gone190 in ("Resumo de hoje", "Contas do fiado", "Total em fiado",
+                 "_summaryCard", "_accountRow", "_monthReportText"):
+    if _gone190 in s:
+        raise SystemExit(f"Layout repetido ainda presente (1.9.0): {_gone190}")
+if "'1.8.0'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.9.0).")
+s = s.replace("'1.8.0'", "'1.9.0'")
+_pubspec_190 = Path("pubspec.yaml")
+_p190 = _pubspec_190.read_text()
+if "version: 1.8.0+27" not in _p190:
+    raise SystemExit("Versão do pubspec não localizada (1.9.0).")
+_pubspec_190.write_text(_p190.replace("version: 1.8.0+27", "version: 1.9.0+28", 1))
+
+main.write_text(s)
+print("Versão 1.9.0: cards da Início por forma de recebimento "
+      "(Pix/Débito, Fiado, Vencidos, Cartão), sem repetir, com "
+      "relatório ao clicar e forma de pagamento em venda/pagamento.")
