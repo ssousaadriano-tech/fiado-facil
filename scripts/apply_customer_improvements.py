@@ -7447,3 +7447,270 @@ _pubspec_161.write_text(_p161.replace("version: 1.6.0+22", "version: 1.6.1+23", 
 main.write_text(s)
 print("Versão 1.6.1: quantidade obrigatória e total multiplicando "
       "(2 x R$ 10,00 = R$ 20,00).")
+
+
+# --- 1.6.2: mensagem da compra do dia óbvia e completa.
+# Relato do Adriano: "Nao estou achando mensagem da compra do dia e o
+# saldo para envio do cliente a cada compra". Diagnóstico: a mensagem
+# já aparecia ao salvar em todos os caminhos (todos chamam _addDebt),
+# mas só naquele instante, num diálogo genérico "Venda do dia", sem
+# vencimento, sem Pix, sem saudação e sem nenhum botão para reenviar
+# depois de fechar. Agora: diálogo dedicado "Compra registrada" com
+# botão grande "Enviar no WhatsApp" (ou Copiar/Compartilhar quando não
+# há telefone válido), mensagem completa com vencimento, saldo total
+# em aberto depois da compra e Pix, e botão permanente "Mensagem da
+# última compra" no detalhe do cliente para reenviar quando quiser.
+s = main.read_text()
+
+def _rep162(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.6.2): {label}")
+    s = s.replace(old, new, 1)
+
+def _sub162(pattern, new, label):
+    global s
+    s, _n = re.subn(pattern, lambda _m: new, s, count=1, flags=re.S)
+    if _n != 1:
+        raise SystemExit(f"Trecho não localizado (1.6.2): {label}")
+
+# Mensagem da compra completa: saudação, data, item com a conta
+# (quantidade x valor = total), vencimento, saldo total em aberto
+# depois desta compra, Pix e nome do estabelecimento. Uma informação
+# por linha, sem duplicar o relatório completo.
+_sale162 = r'''/// Mensagem da compra do dia: só a compra que acabou de ser lançada,
+/// com vencimento e o saldo total em aberto depois dela.
+String _saleText(AppStore store, Customer customer, Debt debt) {
+  final purchaseDate = debt.purchaseDate ?? DateTime.now();
+  final today = DateTime.now();
+  final isToday = purchaseDate.year == today.year &&
+      purchaseDate.month == today.month &&
+      purchaseDate.day == today.day;
+  final firstName = customer.name.trim().split(' ').first;
+  final buffer = StringBuffer();
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('*${store.shopName.trim()}*');
+  }
+  buffer
+    ..writeln('Olá, $firstName!')
+    ..writeln('')
+    ..writeln(isToday
+        ? 'Compra de hoje (${dates.format(purchaseDate)})'
+        : 'Compra em ${dates.format(purchaseDate)}');
+  if (debt.quantity != null && debt.unitPrice != null) {
+    final desc =
+        debt.description.trim().isEmpty ? 'Compra' : debt.description.trim();
+    buffer.writeln('• ${_fmtQuantity(debt.quantity!)} x $desc'
+        ' (${_fmtQuantity(debt.quantity!)} x '
+        '${money.format(debt.unitPrice!)} = ${money.format(debt.amount)})');
+  } else {
+    for (final line in _debtItemLines(debt, debt.amount)) {
+      buffer.writeln(line);
+    }
+  }
+  buffer
+    ..writeln('')
+    ..writeln('Valor da compra: ${money.format(debt.amount)}')
+    ..writeln('Vencimento: ${dates.format(debt.due)}')
+    ..writeln('*Saldo total em aberto: '
+        '${money.format(_customerBalance(store, customer.id))}*');
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('— ${store.shopName.trim()}');
+  }
+  return buffer.toString().trim();
+}'''
+_sub162(
+    r"/// Mensagem da venda do dia: só a compra que acabou de ser lançada\.\nString _saleText\(AppStore store, Customer customer, Debt debt\) \{.*?\n\}\n\n/// Relatório completo",
+    _sale162 + "\n\n/// Relatório completo",
+    "mensagem da compra completa",
+)
+
+# Diálogo dedicado da compra registrada: impossível não ver o botão
+# de enviar. Sem telefone válido, Copiar/Compartilhar viram o caminho.
+_sale_dialog162 = r'''
+/// Diálogo da compra registrada: mostra a mensagem da compra do dia
+/// com botão grande de enviar ao cliente. Sem WhatsApp válido, oferece
+/// copiar/compartilhar em vez de travar.
+Future<void> _showSaleMessageDialog(
+    BuildContext context, AppStore store, Customer customer, Debt debt) async {
+  final text = _saleText(store, customer, debt);
+  final validPhone =
+      _normalizePhone(customer.phone) != null ? customer.phone : null;
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Compra registrada'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Envie a mensagem da compra para o cliente:',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE6F5EA),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: SelectableText(text),
+            ),
+            if (validPhone == null) ...[
+              const SizedBox(height: 10),
+              const Text(
+                'Este cliente não tem WhatsApp válido cadastrado. '
+                'Copie ou compartilhe a mensagem.',
+                style: TextStyle(color: Colors.black54, fontSize: 13),
+              ),
+            ],
+            const SizedBox(height: 14),
+            if (validPhone != null)
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF138442),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size.fromHeight(52),
+                ),
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  _openWhatsApp(context, validPhone, text);
+                },
+                icon: const Icon(Icons.chat),
+                label: const Text('Enviar no WhatsApp',
+                    style: TextStyle(fontSize: 16)),
+              ),
+            const SizedBox(height: 8),
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: text));
+                    if (dialogContext.mounted) {
+                      Navigator.pop(dialogContext);
+                    }
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                              content: Text('Mensagem copiada.')));
+                    }
+                  },
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copiar'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () async {
+                    Navigator.pop(dialogContext);
+                    await SharePlus.instance.share(ShareParams(text: text));
+                  },
+                  icon: const Icon(Icons.share),
+                  label: const Text('Compartilhar'),
+                ),
+              ),
+            ]),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext),
+          child: const Text('Agora não'),
+        ),
+      ],
+    ),
+  );
+}
+'''
+_rep162(
+    "Future<void> _chargeCustomer(BuildContext context, AppStore store, Customer customer, {Debt? debt}) async {",
+    _sale_dialog162 +
+    "\nFuture<void> _chargeCustomer(BuildContext context, AppStore store, Customer customer, {Debt? debt}) async {",
+    "diálogo dedicado da compra",
+)
+
+# Ao salvar o fiado (todos os caminhos passam por _addDebt: Novo fiado
+# no topo de Clientes, botão Fiado no card, detalhe do cliente e
+# Acesso rápido da Início), abre o diálogo dedicado em vez do genérico.
+_rep162(
+    """    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('Fiado de ${money.format(value)} para ${store.customerName(customer!)} salvo.')));
+      final matches = store.customers.where((c) => c.id == customer);
+      if (matches.isNotEmpty) {
+        await _shareTextDialog(context, 'Venda do dia',
+            _saleText(store, matches.first, debt),
+            phone: matches.first.phone);
+      }
+    }""",
+    """    if (context.mounted) {
+      final matches = store.customers.where((c) => c.id == customer);
+      if (matches.isNotEmpty) {
+        await _showSaleMessageDialog(context, store, matches.first, debt);
+      }
+    }""",
+    "diálogo da compra ao salvar o fiado",
+)
+
+# Botão permanente no detalhe do cliente para reenviar a mensagem da
+# última compra a qualquer momento, sem precisar lançar outra.
+_rep162(
+    """            OutlinedButton.icon(
+              onPressed: () => _shareTextDialog(
+                  context, 'Relatório de ${customer.name}',
+                  _statementText(store, customer),
+                  phone: customer.phone),
+              icon: const Icon(Icons.send_outlined),
+              label: const Text('Enviar relatório'),
+            ),""",
+    """            OutlinedButton.icon(
+              onPressed: () => _shareTextDialog(
+                  context, 'Relatório de ${customer.name}',
+                  _statementText(store, customer),
+                  phone: customer.phone),
+              icon: const Icon(Icons.send_outlined),
+              label: const Text('Enviar relatório'),
+            ),
+            OutlinedButton.icon(
+              onPressed: debts.isEmpty
+                  ? null
+                  : () {
+                      final sorted = [...debts]..sort((a, b) =>
+                          (a.purchaseDate ?? a.due)
+                              .compareTo(b.purchaseDate ?? b.due));
+                      _showSaleMessageDialog(
+                          context, store, customer, sorted.last);
+                    },
+              icon: const Icon(Icons.chat_outlined),
+              label: const Text('Mensagem da última compra'),
+            ),""",
+    "botão Mensagem da última compra no detalhe",
+)
+
+# Conferências finais e versão 1.6.2 sincronizada.
+for _needle162 in ("Compra registrada", "Enviar no WhatsApp",
+                   "Mensagem da última compra", "Saldo total em aberto",
+                   "Vencimento:", "_showSaleMessageDialog"):
+    if _needle162 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.6.2): {_needle162}")
+if "'Venda do dia'" in s:
+    raise SystemExit("Diálogo genérico da venda do dia ainda presente (1.6.2).")
+if "'1.6.1'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.6.2).")
+s = s.replace("'1.6.1'", "'1.6.2'")
+_pubspec_162 = Path("pubspec.yaml")
+_p162 = _pubspec_162.read_text()
+if "version: 1.6.1+23" not in _p162:
+    raise SystemExit("Versão do pubspec não localizada (1.6.2).")
+_pubspec_162.write_text(_p162.replace("version: 1.6.1+23", "version: 1.6.2+24", 1))
+
+main.write_text(s)
+print("Versão 1.6.2: mensagem da compra do dia óbvia, completa e "
+      "reenviável pelo detalhe do cliente.")
