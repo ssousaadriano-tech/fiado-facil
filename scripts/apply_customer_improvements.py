@@ -12035,29 +12035,243 @@ _rep190(r'''                              _softIconCircle(
                               ),''',
         "forma no lançamento de venda")
 
-# Conferências finais e versão 1.9.0 sincronizada.
+
+# --- 1.9.1: linhas de totais abaixo dos 4 cards da Início.
+# Linha 1 soma todas as vendas de hoje (todas as formas, inclusive
+# sem forma registrada); linha 2 é o total geral pedido por ele,
+# com a fórmula escrita: vendas de hoje + vencidos + fiado.
+def _rep191(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.9.1): {label}")
+    s = s.replace(old, new, 1)
+
+
+# Helper da linha de total e diálogo do detalhamento, dentro da
+# DashboardPage, logo antes do build.
+_rep191(
+    """  @override
+  Widget build(BuildContext context) {
+    final today = _dateOnly(DateTime.now());
+    final open = store.debts.where((d) => d.balance > 0).toList();""",
+    """  /// Linha de total abaixo dos cards: ícone em círculo antes do
+  /// texto, rótulo explicando o valor e valor em coluna própria,
+  /// sem sobrepor o rótulo mesmo com valor grande.
+  Widget _totalLine(
+      {required IconData icon,
+      required Color color,
+      required String label,
+      required String support,
+      required double value,
+      required VoidCallback onTap}) {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(children: [
+            _softIconCircle(icon, color, radius: 19),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label,
+                        maxLines: 2,
+                        style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: _ink)),
+                    const SizedBox(height: 2),
+                    Text(support,
+                        maxLines: 3,
+                        style: const TextStyle(
+                            fontSize: 12, color: _muted, height: 1.3)),
+                  ]),
+            ),
+            const SizedBox(width: 10),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 150),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(money.format(value),
+                    maxLines: 1,
+                    softWrap: false,
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: color)),
+              ),
+            ),
+            const SizedBox(width: 2),
+            const Icon(Icons.chevron_right, size: 20, color: _muted),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Detalhamento do total geral: os três componentes rotulados e
+  /// a fórmula, para a pessoa saber o que compõe o valor.
+  void _showGrandTotal(BuildContext context, double salesToday) {
+    Widget row(String label, double value, Color color,
+            {bool bold = false}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 5),
+          child: Row(children: [
+            Expanded(
+                child: Text(label,
+                    style: TextStyle(
+                        fontSize: 14,
+                        fontWeight:
+                            bold ? FontWeight.w800 : FontWeight.w600,
+                        color: _ink))),
+            const SizedBox(width: 10),
+            Text(money.format(value),
+                maxLines: 1,
+                softWrap: false,
+                style: TextStyle(
+                    fontSize: bold ? 17 : 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: color)),
+          ]),
+        );
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Total geral'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text('Vendas de hoje + Vencidos + Fiado',
+                style: TextStyle(fontSize: 13, color: _muted)),
+          ),
+          const SizedBox(height: 6),
+          row('Vendas de hoje', salesToday, _brandDark),
+          row('Vencidos', store.overdue, const Color(0xFFC62828)),
+          row('Fiado em aberto', store.totalReceivable,
+              const Color(0xFFE65100)),
+          const Divider(height: 18),
+          row('Total geral',
+              salesToday + store.overdue + store.totalReceivable, _ink,
+              bold: true),
+          const SizedBox(height: 8),
+          const Text(
+              'Os vencidos já fazem parte do fiado em aberto; '
+              'eles entram na soma porque foi assim que o total '
+              'foi pedido, com a fórmula escrita acima.',
+              style: TextStyle(fontSize: 12, color: _muted, height: 1.35)),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Fechar')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final today = _dateOnly(DateTime.now());
+    final open = store.debts.where((d) => d.balance > 0).toList();""",
+    "helper das linhas de totais")
+
+# Somas das linhas, calculadas no build da Início.
+_rep191(
+    """    void openMethodReport(String method) =>
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => MethodReportPage(store: store, method: method)));""",
+    """    void openMethodReport(String method) =>
+        Navigator.of(context).push(MaterialPageRoute(
+            builder: (_) => MethodReportPage(store: store, method: method)));
+    // Todas as vendas lançadas hoje, de todas as formas (inclusive
+    // as antigas sem forma registrada).
+    final salesTodayList =
+        store.sales.where((v) => _dateOnly(v.date) == today).toList();
+    final salesTodayTotal =
+        salesTodayList.fold(0.0, (sum, v) => sum + v.amount);
+    // Total geral do jeito que ele pediu, com a fórmula escrita:
+    // vendas de hoje + vencidos + fiado em aberto.
+    final grandTotal =
+        salesTodayTotal + store.overdue + store.totalReceivable;""",
+    "somas das linhas de totais")
+
+# Caixa com as duas linhas, logo abaixo dos cards e antes de Atalhos.
+_rep191(
+    """      const SizedBox(height: 18),
+      const Text('Atalhos',""",
+    """      const SizedBox(height: 12),
+      Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: const Color(0xFFDCE8DE)),
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withOpacity(.04),
+                blurRadius: 10,
+                offset: const Offset(0, 4))
+          ],
+        ),
+        child: Column(children: [
+          _totalLine(
+            icon: Icons.shopping_cart_outlined,
+            color: _brandDark,
+            label: 'Total de vendas de hoje',
+            support: salesTodayList.isEmpty
+                ? 'Nenhuma venda lançada hoje • toque para abrir Vendas'
+                : '${salesTodayList.length} ${salesTodayList.length == 1 ? 'venda lançada hoje' : 'vendas lançadas hoje'}, '
+                    'todas as formas • toque para ver',
+            value: salesTodayTotal,
+            onTap: () => onNavigate(1),
+          ),
+          const Divider(height: 1, indent: 62, endIndent: 14),
+          _totalLine(
+            icon: Icons.summarize_outlined,
+            color: _ink,
+            label: 'Total geral',
+            support: 'Vendas de hoje + Vencidos + Fiado\n'
+                '${money.format(salesTodayTotal)} + '
+                '${money.format(store.overdue)} + '
+                '${money.format(store.totalReceivable)}',
+            value: grandTotal,
+            onTap: () => _showGrandTotal(context, salesTodayTotal),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 18),
+      const Text('Atalhos',""",
+    "caixa das linhas de totais")
+
+
+# Conferências finais e versão 1.9.1 sincronizada.
 for _needle190 in ("Pix / Débito", "Cartão de crédito", "Vencidos",
                    "Fiado", "Sem forma registrada", "Dinheiro",
                    "Como recebeu?", "MethodReportPage", "ReportsPage",
                    "Compra registrada", "Mensagem da última compra",
                    "Você ainda não fez backup", "Novo fiado",
-                   "Novo cliente", "Atalhos"):
+                   "Novo cliente", "Atalhos",
+                   "Total de vendas de hoje", "Total geral",
+                   "Vendas de hoje + Vencidos + Fiado"):
     if _needle190 not in s:
-        raise SystemExit(f"Melhoria não localizada (1.9.0): {_needle190}")
+        raise SystemExit(f"Melhoria não localizada (1.9.1): {_needle190}")
 for _gone190 in ("Resumo de hoje", "Contas do fiado", "Total em fiado",
                  "_summaryCard", "_accountRow", "_monthReportText"):
     if _gone190 in s:
-        raise SystemExit(f"Layout repetido ainda presente (1.9.0): {_gone190}")
+        raise SystemExit(f"Layout repetido ainda presente (1.9.1): {_gone190}")
 if "'1.8.0'" not in s:
-    raise SystemExit("Rótulo de versão não localizado (1.9.0).")
-s = s.replace("'1.8.0'", "'1.9.0'")
+    raise SystemExit("Rótulo de versão não localizado (1.9.1).")
+s = s.replace("'1.8.0'", "'1.9.1'")
 _pubspec_190 = Path("pubspec.yaml")
 _p190 = _pubspec_190.read_text()
 if "version: 1.8.0+27" not in _p190:
-    raise SystemExit("Versão do pubspec não localizada (1.9.0).")
-_pubspec_190.write_text(_p190.replace("version: 1.8.0+27", "version: 1.9.0+28", 1))
+    raise SystemExit("Versão do pubspec não localizada (1.9.1).")
+_pubspec_190.write_text(_p190.replace("version: 1.8.0+27", "version: 1.9.1+29", 1))
 
 main.write_text(s)
-print("Versão 1.9.0: cards da Início por forma de recebimento "
-      "(Pix/Débito, Fiado, Vencidos, Cartão), sem repetir, com "
-      "relatório ao clicar e forma de pagamento em venda/pagamento.")
+print("Versão 1.9.1: linhas de totais abaixo dos cards da Início "
+      "(total de vendas de hoje e total geral = vendas de hoje + "
+      "vencidos + fiado, com a fórmula escrita).")
