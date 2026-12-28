@@ -10247,6 +10247,576 @@ if "version: 1.7.0+25" not in _p171:
     raise SystemExit("Versão do pubspec não localizada (1.7.1).")
 _pubspec_171.write_text(_p171.replace("version: 1.7.0+25", "version: 1.7.1+26", 1))
 
+
+# --- 1.8.0: novo layout da Início no estilo da imagem que ele
+# propôs ("Que tal assim layout?"): topo com lojinha, sino e avatar,
+# card verde "Total em fiado" com lojinha desenhada, Resumo de hoje,
+# Contas do fiado, Atalhos e aviso de backup. Adaptado ao app real:
+# globo Site e ajuda e ⓘ continuam no topo, sino leva aos vencidos,
+# avatar abre a Gestão, vendas de hoje separadas do fiado, todos os
+# indicadores e acessos anteriores continuam alcançáveis e a escala
+# de fonte da 1.7.1 é mantida. Sem mudança de dados/formato.
+_dashboard180 = r'''
+class DashboardPage extends StatelessWidget {
+  const DashboardPage(
+      {super.key,
+      required this.store,
+      required this.onNavigate,
+      required this.onOpenCustomers});
+  final AppStore store;
+  final ValueChanged<int> onNavigate;
+  final ValueChanged<String> onOpenCustomers;
+
+  /// Relatório de vendas do mês atual, mesmo formato do relatório da
+  /// aba Vendas, para o atalho Relatórios abrir direto da Início.
+  String _monthReportText(DateTime today) {
+    final monthSales = store.sales
+        .where((v) => v.date.year == today.year && v.date.month == today.month)
+        .toList()
+      ..sort((a, b) => a.date.compareTo(b.date));
+    final byDay = <DateTime, List<SaleRecord>>{};
+    for (final sale in monthSales) {
+      byDay.putIfAbsent(_dateOnly(sale.date), () => []).add(sale);
+    }
+    final month = _monthNames[today.month - 1];
+    final buffer = StringBuffer()
+      ..writeln(
+          '*Relatório de vendas${store.shopName.trim().isEmpty ? '' : ' — ${store.shopName.trim()}'}*')
+      ..writeln(
+          'Período: ${month[0].toUpperCase()}${month.substring(1)} de ${today.year}')
+      ..writeln('------------------------------');
+    if (monthSales.isEmpty) {
+      buffer.writeln('Nenhuma venda neste período.');
+    }
+    final days = byDay.keys.toList()..sort();
+    for (final day in days) {
+      final daySales = byDay[day]!;
+      final dayTotal = daySales.fold(0.0, (sum, v) => sum + v.amount);
+      buffer.writeln(
+          '${dates.format(day)}: ${money.format(dayTotal)} (${daySales.length} venda(s))');
+    }
+    final total = monthSales.fold(0.0, (sum, v) => sum + v.amount);
+    buffer
+      ..writeln('------------------------------')
+      ..writeln('*Total do período: ${money.format(total)}*');
+    return buffer.toString().trim();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final today = _dateOnly(DateTime.now());
+    final open = store.debts.where((d) => d.balance > 0).toList();
+    final openCustomers = open.map((d) => d.customerId).toSet().length;
+    final aVencer = store.debts
+        .where((d) => d.status == 'Em dia')
+        .fold(0.0, (sum, d) => sum + d.balance);
+    final salesToday = store.sales
+        .where((v) => _dateOnly(v.date) == today)
+        .fold(0.0, (sum, v) => sum + v.amount);
+    final salesMonth = store.sales
+        .where((v) => v.date.year == today.year && v.date.month == today.month)
+        .fold(0.0, (sum, v) => sum + v.amount);
+    final receivedToday = store.debts.fold(
+        0.0,
+        (sum, d) =>
+            sum +
+            d.payments
+                .where((p) => _dateOnly(p.date) == today)
+                .fold(0.0, (s, p) => s + p.amount));
+    final needsBackup = store.lastBackupAt == null ||
+        DateTime.now().difference(store.lastBackupAt!).inDays >= 7;
+    return ListView(padding: const EdgeInsets.all(14), children: [
+      // Card verde principal: total em fiado, com a lojinha desenhada
+      // com ícones do próprio app à direita, sem cobrir o valor.
+      Container(
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF055C2B), Color(0xFF0E9F4E)]),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: [
+            BoxShadow(
+                color: const Color(0xFF065F2E).withOpacity(.28),
+                blurRadius: 18,
+                offset: const Offset(0, 8))
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(24),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(24),
+            onTap: () => onOpenCustomers('todos'),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
+              child: Row(children: [
+                Expanded(
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Row(children: [
+                          Icon(Icons.layers_outlined,
+                              color: Colors.white70, size: 17),
+                          SizedBox(width: 6),
+                          Expanded(
+                            child: Text('Total em fiado',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                    color: Colors.white70, fontSize: 13.5)),
+                          ),
+                        ]),
+                        const SizedBox(height: 6),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(money.format(store.totalReceivable),
+                              maxLines: 1,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 30,
+                                  fontWeight: FontWeight.w800)),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                            open.isEmpty
+                                ? 'Nenhum fiado em aberto'
+                                : '${open.length} ${open.length == 1 ? 'lançamento' : 'lançamentos'} em aberto • '
+                                    '$openCustomers ${openCustomers == 1 ? 'cliente devendo' : 'clientes devendo'}',
+                            style: const TextStyle(
+                                color: Colors.white, fontSize: 12.5)),
+                      ]),
+                ),
+                const SizedBox(width: 8),
+                // Lojinha discreta: toldo e fachada com formas simples.
+                SizedBox(
+                  width: 72,
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Container(
+                      width: 68,
+                      height: 20,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF35C26E),
+                        borderRadius: BorderRadius.vertical(
+                            top: Radius.circular(10),
+                            bottom: Radius.circular(8)),
+                      ),
+                    ),
+                    Container(
+                      width: 56,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withOpacity(.16),
+                        borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(8)),
+                      ),
+                      child: const Icon(Icons.storefront_outlined,
+                          color: Colors.white70, size: 28),
+                    ),
+                  ]),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 18),
+      const Text('Resumo de hoje',
+          style: TextStyle(
+              fontSize: 17, fontWeight: FontWeight.w800, color: _ink)),
+      const SizedBox(height: 10),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child: _summaryCard(
+                Icons.attach_money, _brandGreen, 'Vendas',
+                money.format(salesToday), () => onNavigate(1))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _summaryCard(
+                Icons.check_circle_outline,
+                const Color(0xFF00897B),
+                'Recebidos',
+                money.format(receivedToday),
+                () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => PaymentsPage(store: store))))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _summaryCard(Icons.calendar_month_outlined,
+                _statusOrange, 'Perto de vencer',
+                money.format(store.nearDue),
+                () => onOpenCustomers('perto'))),
+      ]),
+      const SizedBox(height: 18),
+      const Text('Contas do fiado',
+          style: TextStyle(
+              fontSize: 17, fontWeight: FontWeight.w800, color: _ink)),
+      const SizedBox(height: 10),
+      Container(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: _line),
+        ),
+        child: Column(children: [
+          _accountRow(Icons.warning_amber_outlined, _statusRed, 'Vencidos',
+              money.format(store.overdue), _statusRed,
+              () => onOpenCustomers('atrasados')),
+          const Divider(height: 1, indent: 62),
+          _accountRow(Icons.event_available_outlined, _statusGreen,
+              'A vencer', money.format(aVencer), _statusGreen,
+              () => onOpenCustomers('emdia')),
+          const Divider(height: 1, indent: 62),
+          _accountRow(Icons.payments_outlined, const Color(0xFF00897B),
+              'Já recebido', money.format(store.received),
+              const Color(0xFF00897B),
+              () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => PaymentsPage(store: store)))),
+          const Divider(height: 1, indent: 62),
+          _accountRow(Icons.people_outline, const Color(0xFF1565C0),
+              'Clientes', store.customers.length.toString(),
+              const Color(0xFF1565C0), () => onOpenCustomers('todos')),
+          const Divider(height: 1, indent: 62),
+          _accountRow(Icons.point_of_sale_outlined, const Color(0xFF6A1B9A),
+              'Vendas do mês', money.format(salesMonth),
+              const Color(0xFF6A1B9A), () => onNavigate(1)),
+        ]),
+      ),
+      const SizedBox(height: 18),
+      const Text('Atalhos',
+          style: TextStyle(
+              fontSize: 17, fontWeight: FontWeight.w800, color: _ink)),
+      const SizedBox(height: 10),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+            child: _shortcutCard(Icons.add, _brandGreen, 'Nova venda',
+                () => _addSale(context, store))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _shortcutCard(Icons.people_outline,
+                const Color(0xFF1565C0), 'Clientes',
+                () => onOpenCustomers('todos'))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _shortcutCard(Icons.bar_chart_outlined,
+                const Color(0xFF6A1B9A), 'Relatórios',
+                () => _shareTextDialog(context, 'Relatório de vendas',
+                    _monthReportText(today)))),
+        const SizedBox(width: 10),
+        Expanded(
+            child: _shortcutCard(Icons.settings_outlined, _muted,
+                'Configurações', () => onNavigate(3))),
+      ]),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: () => _addDebt(context, store),
+            icon: const Icon(Icons.add_card, size: 19),
+            label: const Text('Novo fiado'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _addCustomer(context, store),
+            icon: const Icon(Icons.person_add_alt, size: 19),
+            label: const Text('Novo cliente'),
+          ),
+        ),
+      ]),
+      const SizedBox(height: 14),
+      if (needsBackup)
+        Container(
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF3E0),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFFFE0B2)),
+          ),
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            leading: _softIconCircle(
+                Icons.cloud_upload_outlined, const Color(0xFFEF6C00)),
+            title: Text(
+                store.lastBackupAt == null
+                    ? 'Você ainda não fez backup'
+                    : 'Último backup em ${dates.format(store.lastBackupAt!)}',
+                style: const TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: _ink)),
+            subtitle: const Text(
+                'Faça backup para não perder seus dados se trocar ou perder o celular.',
+                style: TextStyle(fontSize: 12.5)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => onNavigate(3),
+          ),
+        )
+      else
+        Container(
+          decoration: BoxDecoration(
+            color: _brandLight,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: const Color(0xFFB9D8C2)),
+          ),
+          child: ListTile(
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+            leading: _softIconCircle(
+                Icons.cloud_done_outlined, _brandGreen, radius: 20),
+            title: Text(
+                'Backup feito em ${dates.format(store.lastBackupAt!)}',
+                style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: _brandDark)),
+            trailing: const Icon(Icons.chevron_right, size: 20),
+            onTap: () => onNavigate(3),
+          ),
+        ),
+    ]);
+  }
+}
+
+/// Card branco do Resumo de hoje: ícone em círculo colorido, rótulo e
+/// valor, clicável para a tela correspondente.
+Widget _summaryCard(IconData icon, Color color, String label, String value,
+        VoidCallback onTap) =>
+    Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _line),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _softIconCircle(icon, color, radius: 19),
+                  const SizedBox(height: 8),
+                  Text(label,
+                      maxLines: 2,
+                      style:
+                          const TextStyle(fontSize: 12.5, color: _muted)),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(value,
+                        maxLines: 1,
+                        style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w800,
+                            color: _ink)),
+                  ),
+                ]),
+          ),
+        ),
+      ),
+    );
+
+/// Linha clicável de Contas do fiado: ícone em círculo, nome, valor
+/// colorido à direita e seta.
+Widget _accountRow(IconData icon, Color color, String label, String value,
+        Color valueColor, VoidCallback onTap) =>
+    ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      leading: _softIconCircle(icon, color, radius: 20),
+      title: Text(label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+              fontSize: 14.5, fontWeight: FontWeight.w600, color: _ink)),
+      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 130),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value,
+                maxLines: 1,
+                style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: valueColor)),
+          ),
+        ),
+        const SizedBox(width: 2),
+        const Icon(Icons.chevron_right, size: 20, color: _muted),
+      ]),
+      onTap: onTap,
+    );
+
+/// Card branco de atalho: ícone em círculo colorido e nome embaixo.
+Widget _shortcutCard(
+        IconData icon, Color color, String label, VoidCallback onTap) =>
+    Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: _line),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              _softIconCircle(icon, color, radius: 21),
+              const SizedBox(height: 7),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    maxLines: 1,
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _ink)),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+
+'''
+_start180 = s.find("class DashboardPage extends StatelessWidget {")
+_end180 = s.find("/// Lista de pagamentos já recebidos")
+if _start180 < 0 or _end180 < 0 or _end180 <= _start180:
+    raise SystemExit("Bloco da Início não localizado (1.8.0).")
+s = s[:_start180] + _dashboard180 + "\n" + s[_end180:]
+
+_appbar180 = r'''
+        appBar: AppBar(
+          titleSpacing: 14,
+          title: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: _brandLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: const Icon(Icons.storefront,
+                  size: 21, color: _brandGreen),
+            ),
+            const SizedBox(width: 9),
+            const Flexible(
+              child: Text('Fiado Livre',
+                  maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ]),
+          actions: [
+            // Sino: leva aos vencidos (ou perto de vencer), com
+            // pontinho vermelho quando há fiado vencido.
+            IconButton(
+              tooltip: 'Vencidos e perto de vencer',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() {
+                customersFilter =
+                    widget.store.overdue > 0 ? 'atrasados' : 'perto';
+                index = 2;
+              }),
+              icon: Stack(clipBehavior: Clip.none, children: [
+                const Icon(Icons.notifications_outlined,
+                    size: 23, color: _ink),
+                if (widget.store.overdue > 0)
+                  Positioned(
+                    right: -1,
+                    top: -1,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        color: _statusRed,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                            color: const Color(0xFFF2F7F2), width: 1.5),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+            IconButton(
+              tooltip: 'Site e ajuda',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _showSiteMenu(context),
+              icon: const CircleAvatar(
+                radius: 16,
+                backgroundColor: _brandLight,
+                child: Icon(Icons.language, size: 18, color: _brandDark),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Sobre o app',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _showAbout(context),
+              icon: const CircleAvatar(
+                radius: 16,
+                backgroundColor: Colors.white,
+                child: Icon(Icons.info_outline, size: 18, color: _muted),
+              ),
+            ),
+            // Avatar do estabelecimento: abre a Gestão.
+            IconButton(
+              tooltip: 'Meu estabelecimento',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => index = 3),
+              icon: CircleAvatar(
+                radius: 16,
+                backgroundColor: _brandLight,
+                child: widget.store.shopName.trim().isEmpty
+                    ? const Icon(Icons.person_outline,
+                        size: 19, color: _brandDark)
+                    : Text(widget.store.shopName.trim()[0].toUpperCase(),
+                        style: const TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: _brandDark)),
+              ),
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+'''
+_appbar_pat180 = re.compile(
+    r"        appBar: AppBar\(title: const Text\('Fiado Livre'.*?\n          \]\),\n",
+    re.S)
+if not _appbar_pat180.search(s):
+    raise SystemExit("Barra superior não localizada (1.8.0).")
+s = _appbar_pat180.sub(lambda _m: _appbar180, s, count=1)
+
+for _needle180 in ("Total em fiado", "Resumo de hoje", "Contas do fiado",
+                   "Atalhos", "Você ainda não fez backup",
+                   "Vencidos e perto de vencer", "Meu estabelecimento",
+                   "Site e ajuda", "Sobre o app", "Novo fiado",
+                   "Novo cliente", "Compra registrada",
+                   "Mensagem da última compra"):
+    if _needle180 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.8.0): {_needle180}")
+for _gone180 in ("VALOR EM FIADO", "VALOR DAS VENDAS DE HOJE",
+                 "Acesso rápido", "_dashItem"):
+    if _gone180 in s:
+        raise SystemExit(f"Layout antigo ainda presente (1.8.0): {_gone180}")
+if "'1.7.1'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.8.0).")
+s = s.replace("'1.7.1'", "'1.8.0'")
+_pubspec_180 = Path("pubspec.yaml")
+_p180 = _pubspec_180.read_text()
+if "version: 1.7.1+26" not in _p180:
+    raise SystemExit("Versão do pubspec não localizada (1.8.0).")
+_pubspec_180.write_text(_p180.replace("version: 1.7.1+26", "version: 1.8.0+27", 1))
+
 main.write_text(s)
-print("Versão 1.7.1: fonte menor no app inteiro e card de cliente "
-      "sem sobreposição entre status e saldo.")
+print("Versão 1.8.0: novo layout da Início (Total em fiado, Resumo "
+      "de hoje, Contas do fiado, Atalhos e aviso de backup).")
