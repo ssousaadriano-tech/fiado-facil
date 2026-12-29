@@ -12304,3 +12304,80 @@ _pubspec_192.write_text(_p192.replace("version: 1.9.1+29", "version: 1.9.2+30", 
 main.write_text(s)
 print("Versão 1.9.2: promessa de sem limite retirada; descrição nova "
       "grátis até 50 clientes (limite/Pro só depois, com a Play Store).")
+
+
+# --- 1.9.3: tirar a data de vencimento da mensagem de compra do dia.
+# Pedido vindo de testador em 2026-12-29: "tirar no envio das
+# mensagens a data do vencimento. Deixar apenas data de vencimento no
+# relatório e na mensagem de cobrança. A mensagem de compra diária ir
+# do jeito que está tirando a data". Ou seja: a mensagem de compra
+# ("Compra registrada" / "Mensagem da última compra") perde SOMENTE a
+# linha "Vencimento: ..."; saudação, data da compra, item com
+# quantidade x valor = total, valor da compra, saldo total em aberto,
+# Pix e nome do estabelecimento ficam iguais. Relatório do cliente e
+# mensagem de cobrança ficam como estão. Conferidas as outras
+# mensagens enviáveis: o recibo de pagamento por compra mostrava
+# "(vence ...)" no saldo restante e, por não ser relatório nem
+# cobrança, também perde a data. Telas internas não mudam: o
+# vencimento continua existindo e aparecendo no app.
+def _rep193(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.9.3): {label}")
+    s = s.replace(old, new, 1)
+
+
+# Mensagem de compra: remove só a linha do vencimento.
+_rep193(
+    "    ..writeln('Valor da compra: ${money.format(debt.amount)}')\n"
+    "    ..writeln('Vencimento: ${dates.format(debt.due)}')\n"
+    "    ..writeln('*Saldo total em aberto: '",
+    "    ..writeln('Valor da compra: ${money.format(debt.amount)}')\n"
+    "    ..writeln('*Saldo total em aberto: '",
+    "linha de vencimento da mensagem de compra",
+)
+_rep193(
+    "/// Mensagem da compra do dia: só a compra que acabou de ser lançada,\n"
+    "/// com vencimento e o saldo total em aberto depois dela.",
+    "/// Mensagem da compra do dia: só a compra que acabou de ser lançada,\n"
+    "/// sem data de vencimento (pedido de testador em 2026-12-29; o\n"
+    "/// vencimento fica no relatório e na cobrança), com o saldo total\n"
+    "/// em aberto depois dela.",
+    "comentário da mensagem de compra",
+)
+
+# Recibo de pagamento por compra: tira o "(vence ...)" do saldo
+# restante, mantendo o restante da mensagem igual.
+_rep193(
+    "        ? 'Saldo restante desta compra: ${money.format(debt.balance)} (vence ${dates.format(debt.due)}).'",
+    "        ? 'Saldo restante desta compra: ${money.format(debt.balance)}.'",
+    "vencimento no recibo de pagamento por compra",
+)
+
+# Conferências: compra sem vencimento; cobrança e relatório intactos.
+_sale193_start = s.index("String _saleText(")
+_sale193_end = s.index("\n}\n", _sale193_start)
+_sale193 = s[_sale193_start:_sale193_end]
+if "Vencimento" in _sale193 or "debt.due" in _sale193:
+    raise SystemExit("Mensagem de compra ainda mostra vencimento (1.9.3).")
+for _needle193 in ("Compra registrada", "Enviar no WhatsApp",
+                   "Mensagem da última compra", "Saldo total em aberto",
+                   "Valor da compra", "com vencimento em",
+                   "Relatório de cobrança"):
+    if _needle193 not in s:
+        raise SystemExit(f"Texto não localizado (1.9.3): {_needle193}")
+if "(vence ${dates.format(debt.due)})" in s:
+    raise SystemExit("Recibo ainda mostra vencimento (1.9.3).")
+if "'1.9.2'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.9.3).")
+s = s.replace("'1.9.2'", "'1.9.3'")
+_pubspec_193 = Path("pubspec.yaml")
+_p193 = _pubspec_193.read_text()
+if "version: 1.9.2+30" not in _p193:
+    raise SystemExit("Versão do pubspec não localizada (1.9.3).")
+_pubspec_193.write_text(_p193.replace("version: 1.9.2+30", "version: 1.9.3+31", 1))
+
+main.write_text(s)
+print("Versão 1.9.3: mensagem de compra do dia sem data de vencimento "
+      "(vencimento só no relatório e na cobrança; recibo por compra "
+      "também sem a data).")
