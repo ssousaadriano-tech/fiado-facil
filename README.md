@@ -1,12 +1,12 @@
 # Fiado Livre: Vendas e Preço
 
-**Fiado, vendas do dia e preço certo, sem limite e sem mensalidade.**
+**Fiado, vendas do dia e preço certo, grátis até 50 clientes.**
 
 Aplicativo de controle de fiado e gestão financeira para comerciantes:
 clientes, compras com data e vencimento, cobrança pelo WhatsApp com Pix,
 extrato/recibo, alertas de vencimento, vendas do dia, precificação e
-backup dos dados. Sem limite de clientes, sem mensalidade e sem login —
-os dados ficam no aparelho.
+backup dos dados. Grátis até 50 clientes, sem login e sem propaganda
+no básico — os dados ficam no aparelho.
 
 > O app nasceu como "Fiado Fácil" e foi renomeado para **Fiado Livre** na
 > versão 1.1.0 para se diferenciar do homônimo já existente na Play Store.

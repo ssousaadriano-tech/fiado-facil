@@ -1820,8 +1820,8 @@ print("Versão 1.1.0: backup, WhatsApp com Pix, alertas, extrato, busca e atuali
 
 # Novo nome do app: "Fiado Livre" (título de loja futuro:
 # "Fiado Livre – Caderneta"). Motivo: já existe "Fiado Fácil" de outra
-# empresa na Play Store; "Livre" comunica o diferencial (sem limite de
-# clientes, sem mensalidade, sem login). Só muda o nome de exibição nos
+# empresa na Play Store; "Livre" comunica o diferencial (grátis até
+# 50 clientes, sem login, sem propaganda no básico). Só muda o nome de exibição nos
 # textos do app; package name/applicationId, repositório e release ficam
 # como estão para preservar atualização por cima e os dados.
 # Observação: o rótulo do ícone no Android (android:label) é gerado pelo
@@ -3762,8 +3762,8 @@ print("Versão 1.2.1: precificação detalhada em linguagem simples aplicada.")
 # Versão 1.2.2: nome aprovado pelo Adriano em 2026-12-25.
 # Nome do app: "Fiado Livre". Título de loja (Play Store):
 # "Fiado Livre: Vendas e Preço" (27/30 caracteres). Descrição curta
-# aprovada (65/80 caracteres), usada no diálogo Sobre:
-# "Fiado, vendas do dia e preço certo, sem limite e sem mensalidade."
+# atualizada em 2026-12-29 (59/80 caracteres), usada no diálogo Sobre:
+# "Fiado, vendas do dia e preço certo, grátis até 50 clientes."
 # O título de loja não entra na interface; o título interno continua
 # "Fiado Livre". Package name inalterado.
 _old_about_description = (
@@ -3771,7 +3771,7 @@ _old_about_description = (
     "        'cobrança pelo WhatsApp com Pix e backup dos dados.'"
 )
 _new_about_description = (
-    "'Fiado, vendas do dia e preço certo, sem limite e sem mensalidade.'"
+    "'Fiado, vendas do dia e preço certo, grátis até 50 clientes.'"
 )
 if _old_about_description not in s:
     raise SystemExit("Descrição do diálogo Sobre não localizada (1.2.2).")
@@ -9303,7 +9303,7 @@ _pubspec_170.write_text(_p170.replace("version: 1.6.2+24", "version: 1.7.0+25", 
 # --- 1.7.1: fonte menor no app inteiro e card de cliente sem
 # sobreposição. Relato dele com print da 1.7.0: "Ficou grande demais
 # a fonte diminuir todo app"; no card, a pílula de status vazava por
-# baixo do saldo (o texto da pílula recebia largura sem limite dentro
+# baixo do saldo (o texto da pílula recebia largura ilimitada dentro
 # da linha e pintava além da coluna). Só apresentação: nenhum dado,
 # formato ou fluxo muda; nenhuma ação some.
 def _rep171(old, new, label):
@@ -9848,7 +9848,7 @@ _rep171(
 )
 # Pílula à prova de sobreposição em qualquer lugar: a largura do
 # texto é limitada pelo espaço que o pai realmente oferece (card de
-# cliente, cabeçalho do detalhe, card de compra); sem limite do pai,
+# cliente, cabeçalho do detalhe, card de compra); sem o limite do pai,
 # vale o teto de 230. O texto trunca com reticências, nunca vaza.
 _rep171(
     """Widget _statusPill(String label, Color color, {bool onDark = false}) =>
@@ -12275,3 +12275,32 @@ main.write_text(s)
 print("Versão 1.9.1: linhas de totais abaixo dos cards da Início "
       "(total de vendas de hoje e total geral = vendas de hoje + "
       "vencidos + fiado, com a fórmula escrita).")
+
+
+# Versão 1.9.2: decisão dele em 2026-12-29 — tirar a promessa
+# "sem limite de clientes". Plano registrado: grátis até 50 clientes;
+# acima disso, Pro para cadastrar cliente novo (limite e assinatura só
+# entram depois, com a Play Store/Play Billing; nos testes continua
+# tudo liberado, sem bloqueio agora). Descrição curta nova no Sobre:
+# "Fiado, vendas do dia e preço certo, grátis até 50 clientes."
+# (59/80 caracteres). Sem mudança de dados/formato/fluxos.
+for _needle192 in ("grátis até 50 clientes", "Compra registrada",
+                   "Total de vendas de hoje", "Total geral",
+                   "Pix / Débito", "Cartão de crédito"):
+    if _needle192 not in s:
+        raise SystemExit(f"Texto não localizado (1.9.2): {_needle192}")
+for _gone192 in ("sem limite", "sem mensalidade"):
+    if _gone192 in s:
+        raise SystemExit(f"Promessa antiga ainda presente (1.9.2): {_gone192}")
+if "'1.9.1'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.9.2).")
+s = s.replace("'1.9.1'", "'1.9.2'")
+_pubspec_192 = Path("pubspec.yaml")
+_p192 = _pubspec_192.read_text()
+if "version: 1.9.1+29" not in _p192:
+    raise SystemExit("Versão do pubspec não localizada (1.9.2).")
+_pubspec_192.write_text(_p192.replace("version: 1.9.1+29", "version: 1.9.2+30", 1))
+
+main.write_text(s)
+print("Versão 1.9.2: promessa de sem limite retirada; descrição nova "
+      "grátis até 50 clientes (limite/Pro só depois, com a Play Store).")
