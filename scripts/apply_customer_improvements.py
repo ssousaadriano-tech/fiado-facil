@@ -13806,3 +13806,338 @@ print("Versão 1.11.0: aba Produtos na barra inferior (Início, Vendas, "
       "Clientes, Produtos, Gestão), cadastro de produtos com nome e "
       "preço e botão + no item do fiado para escolher da lista, "
       "preenchendo descrição e valor e faltando só a quantidade.")
+
+
+# --- 1.11.1: seletor de produtos visível e relendo a lista salva.
+# Relato dele em 2026-12-31 com print da 1.11.0: na tela Novo fiado,
+# com o campo de descrição focado e o teclado aberto, a lista de
+# produtos cadastrados não abria/aparecia. O + era só um ícone sem
+# rótulo e o seletor era um diálogo estreito disputando espaço com o
+# teclado; nada relia os produtos salvos ao abrir. Correção: botão
+# rotulado "+ Escolher produto da lista" em cada item, fecha o teclado
+# antes, relê os produtos do armazenamento, e abre a lista em folha
+# grande (bottom sheet) com produto e valor, busca e Novo produto.
+# Também espaça o título "Item N" do rótulo flutuante do campo.
+def _rep1111(old, new, label):
+    global s
+    if old not in s:
+        print(f"::error::Trecho nao localizado (1.11.1): {label}", flush=True)
+        raise SystemExit(f"Trecho não localizado (1.11.1): {label}")
+    s = s.replace(old, new, 1)
+
+
+# Reler produtos salvos antes de abrir o seletor: a lista mostrada é
+# sempre a cadastrada na aba Produtos, mesmo se o estado em memória
+# estiver atrasado.
+_rep1111(
+    "  List<Product> get sortedProducts => [...products]..sort((a, b) =>\n"
+    "      a.name.toLowerCase().compareTo(b.name.toLowerCase()));",
+    "  List<Product> get sortedProducts => [...products]..sort((a, b) =>\n"
+    "      a.name.toLowerCase().compareTo(b.name.toLowerCase()));\n"
+    "\n"
+    "  /// Relê os produtos salvos no aparelho e atualiza a lista em\n"
+    "  /// memória. Usado ao abrir o seletor do fiado e a aba Produtos,\n"
+    "  /// para a lista ser sempre a cadastrada, sem reabrir o app.\n"
+    "  void refreshProducts() {\n"
+    "    if (prefs == null) return;\n"
+    "    final stored = _decodeStored('products', Product.fromJson)\n"
+    "        .where((p) => p.name.trim().isNotEmpty && p.price > 0)\n"
+    "        .toList();\n"
+    "    final same = stored.length == products.length &&\n"
+    "        stored.every((p) => products.any((x) =>\n"
+    "            x.id == p.id && x.name == p.name && x.price == p.price));\n"
+    "    if (same) return;\n"
+    "    // Só substitui se o salvo tiver produtos ou a memória estiver\n"
+    "    // vazia: nunca apaga a lista em memória por leitura vazia.\n"
+    "    if (stored.isEmpty && products.isNotEmpty) return;\n"
+    "    products\n"
+    "      ..clear()\n"
+    "      ..addAll(stored);\n"
+    "    notifyListeners();\n"
+    "  }",
+    "relê produtos salvos")
+
+# Seletor em folha grande, relendo a lista e ouvindo a store.
+_old_pick_start = s.index("Future<Product?> _pickProduct")
+_old_pick_end = s.index("/// Aba Produtos:")
+_new_pick = r'''Future<Product?> _pickProduct(BuildContext context, AppStore store) async {
+  // Fecha o teclado do campo de descrição e relê a lista cadastrada:
+  // a folha abre grande, por cima, com produto e valor de cada um.
+  FocusScope.of(context).unfocus();
+  store.refreshProducts();
+  final search = TextEditingController();
+  final result = await showModalBottomSheet<Product>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setSheetState) {
+        return AnimatedBuilder(
+          animation: store,
+          builder: (ctx, _) {
+            final query = search.text.trim().toLowerCase();
+            final visible = store.sortedProducts
+                .where((p) =>
+                    query.isEmpty || p.name.toLowerCase().contains(query))
+                .toList();
+            return Padding(
+              padding: EdgeInsets.only(
+                  left: 16,
+                  right: 16,
+                  bottom: MediaQuery.of(ctx).viewInsets.bottom + 16),
+              child: SizedBox(
+                height: MediaQuery.of(ctx).size.height * 0.72,
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Escolher produto da lista',
+                          style: TextStyle(
+                              fontSize: 19, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(
+                        store.products.isEmpty
+                            ? 'Nenhum produto cadastrado ainda.'
+                            : '${store.products.length} '
+                                '${store.products.length == 1 ? 'produto cadastrado' : 'produtos cadastrados'}'
+                                ' • toque para preencher nome e valor',
+                        style: const TextStyle(fontSize: 12.5, color: _muted),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: search,
+                        onChanged: (_) => setSheetState(() {}),
+                        decoration: const InputDecoration(
+                          hintText: 'Buscar produto',
+                          prefixIcon: Icon(Icons.search),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: visible.isEmpty
+                            ? Center(
+                                child: Text(
+                                  store.products.isEmpty
+                                      ? 'Cadastre o primeiro produto e ele '
+                                          'já entra no item, com o valor.'
+                                      : 'Nenhum produto com esse nome '
+                                          'na lista.',
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: _muted),
+                                ),
+                              )
+                            : ListView.separated(
+                                itemCount: visible.length,
+                                separatorBuilder: (_, __) =>
+                                    const Divider(height: 1),
+                                itemBuilder: (_, i) {
+                                  final product = visible[i];
+                                  return ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: _softIconCircle(
+                                        Icons.inventory_2_outlined,
+                                        _brandGreen,
+                                        radius: 19),
+                                    title: Text(product.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w700)),
+                                    subtitle: const Text(
+                                        'Toque para usar este produto'),
+                                    trailing: Text(
+                                        money.format(product.price),
+                                        maxLines: 1,
+                                        softWrap: false,
+                                        style: const TextStyle(
+                                            fontSize: 15,
+                                            fontWeight: FontWeight.w800,
+                                            color: _brandDark)),
+                                    onTap: () =>
+                                        Navigator.pop(ctx, product),
+                                  );
+                                },
+                              ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.pop(ctx),
+                            child: const Text('Cancelar'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () async {
+                              final created =
+                                  await _productDialog(ctx, store);
+                              if (created != null && ctx.mounted) {
+                                Navigator.pop(ctx, created);
+                              }
+                            },
+                            icon: const Icon(Icons.add),
+                            label: const Text('Novo produto'),
+                          ),
+                        ),
+                      ]),
+                    ]),
+              ),
+            );
+          },
+        );
+      },
+    ),
+  );
+  Future<void>.delayed(
+      const Duration(milliseconds: 300), search.dispose);
+  return result;
+}
+
+'''
+s = s[:_old_pick_start] + _new_pick + s[_old_pick_end:]
+
+# Aba Produtos relê a lista ao abrir e atualiza após cadastrar,
+# editar ou excluir, sem depender de reabrir o app.
+_rep1111(
+    "class _ProductsPageState extends State<ProductsPage> {\n"
+    "  final _search = TextEditingController();",
+    "class _ProductsPageState extends State<ProductsPage> {\n"
+    "  final _search = TextEditingController();\n"
+    "\n"
+    "  @override\n"
+    "  void initState() {\n"
+    "    super.initState();\n"
+    "    widget.store.refreshProducts();\n"
+    "  }",
+    "aba Produtos relê a lista")
+s = s.replace(
+    "onPressed: () => _productDialog(context, store),",
+    "onPressed: () async {\n"
+    "              await _productDialog(context, store);\n"
+    "              if (mounted) setState(() {});\n"
+    "            },", 1)
+s = s.replace(
+    "onPressed: () => _productDialog(context, store,\n"
+    "                              existing: product),",
+    "onPressed: () async {\n"
+    "                          await _productDialog(context, store,\n"
+    "                              existing: product);\n"
+    "                          if (mounted) setState(() {});\n"
+    "                        },", 1)
+s = s.replace(
+    "onTap: () => _productDialog(context, store,\n"
+    "                          existing: product),",
+    "onTap: () async {\n"
+    "                        await _productDialog(context, store,\n"
+    "                            existing: product);\n"
+    "                        if (mounted) setState(() {});\n"
+    "                      },", 1)
+_rep1111(
+    "    if (ok == true) {\n"
+    "      store.deleteProduct(product.id);",
+    "    if (ok == true) {\n"
+    "      store.deleteProduct(product.id);\n"
+    "      if (mounted) setState(() {});",
+    "excluir produto atualiza a aba")
+
+# Botão rotulado em cada item, no lugar do + sozinho, e espaçamento
+# do título do item para o rótulo flutuante não sobrepor.
+_rep1111(
+    "          Row(children: [\n"
+    "            Expanded(\n"
+    "              child: Text('Item ${i + 1}',",
+    "          Row(children: [\n"
+    "            Expanded(\n"
+    "              child: Padding(\n"
+    "                padding: const EdgeInsets.only(bottom: 10),\n"
+    "                child: Text('Item ${i + 1}',",
+    "espaço do título do item (abre)")
+_rep1111(
+    "                      fontSize: 13.5, fontWeight: FontWeight.w800)),\n"
+    "            ),",
+    "                      fontSize: 13.5, fontWeight: FontWeight.w800)),\n"
+    "              ),\n"
+    "            ),",
+    "espaço do título do item (fecha)")
+_old_plus = """          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: TextField(
+                controller: drafts[i].description,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => onChanged(),
+                decoration: const InputDecoration(
+                    labelText: 'Produto / descrição',
+                    hintText: 'Ex.: sabonete'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              tooltip: 'Escolher da lista de produtos',
+              onPressed: () async {
+                final product = await _pickProduct(context, store);
+                if (product == null) return;
+                drafts[i].description.text = product.name;
+                drafts[i].unitPrice.text =
+                    product.price.toStringAsFixed(2).replaceAll('.', ',');
+                onChanged();
+              },
+              icon: const Icon(Icons.add),
+            ),
+          ]),"""
+_new_plus = """          TextField(
+            controller: drafts[i].description,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => onChanged(),
+            decoration: const InputDecoration(
+                labelText: 'Produto / descrição',
+                hintText: 'Ex.: sabonete'),
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.icon(
+              onPressed: () async {
+                final product = await _pickProduct(context, store);
+                if (product == null) return;
+                drafts[i].description.text = product.name;
+                drafts[i].unitPrice.text =
+                    product.price.toStringAsFixed(2).replaceAll('.', ',');
+                onChanged();
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('Escolher produto da lista'),
+            ),
+          ),"""
+_rep1111(_old_plus, _new_plus, "botão rotulado da lista de produtos")
+
+for _needle1111 in ("Escolher produto da lista", "refreshProducts",
+                    "showModalBottomSheet<Product>",
+                    "toque para preencher nome e valor",
+                    "Adicionar outro item", "Total da compra",
+                    "grátis até 50 clientes"):
+    if _needle1111 not in s:
+        print(f"::error::Correcao nao localizada (1.11.1): {_needle1111}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.11.1): {_needle1111}")
+if "IconButton.filled(\n              tooltip: 'Escolher da lista de produtos'" in s:
+    print("::error::Botao + antigo ainda presente (1.11.1).", flush=True)
+    raise SystemExit("Botão + antigo ainda presente (1.11.1).")
+if "'1.11.0'" not in s:
+    print("::error::Rótulo de versão não localizado (1.11.1).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.11.1).")
+s = s.replace("'1.11.0'", "'1.11.1'")
+_pubspec_1111 = Path("pubspec.yaml")
+_p1111 = _pubspec_1111.read_text()
+if "version: 1.11.0+33" not in _p1111:
+    print("::error::Versão do pubspec não localizada (1.11.1).", flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.11.1).")
+_pubspec_1111.write_text(
+    _p1111.replace("version: 1.11.0+33", "version: 1.11.1+34", 1))
+
+main.write_text(s)
+print("Versão 1.11.1: seletor de produtos corrigido no Novo/Editar "
+      "fiado (botão rotulado, fecha o teclado, relê a lista cadastrada "
+      "e abre folha grande com produto e valor) e título do item sem "
+      "sobreposição.")
