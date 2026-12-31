@@ -13208,34 +13208,18 @@ _rep111(
     "    final productsEmpty = products.isEmpty;",
     "produtos vazios no save")
 _rep111(
-    """      Future<void> writeList(String key, String json, bool isEmpty) async {
-        final current = p.getString(key);
-        if (!allowEmpty && isEmpty && current != null && current != '[]') {
-          return; // trava: não apagar dados existentes com lista vazia
-        }
-        if (current != null && current != json) {
-          await p.setString('${key}_prev', current);
-        }
-        await p.setString(key, json);
-        if (allowEmpty) await p.setString('${key}_prev', json);
-      }""",
-    """      Future<void> writeList(String key, String json, bool isEmpty,
-          {bool allow = false}) async {
-        final current = p.getString(key);
-        if (!allowEmpty &&
-            !allow &&
-            isEmpty &&
-            current != null &&
-            current != '[]') {
-          return; // trava: não apagar dados existentes com lista vazia
-        }
-        if (current != null && current != json) {
-          await p.setString('${key}_prev', current);
-        }
-        await p.setString(key, json);
-        if (allowEmpty || allow) await p.setString('${key}_prev', json);
-      }""",
-    "trava anti-apagar por lista")
+    "Future<void> writeList(String key, String json, bool isEmpty) async {",
+    "Future<void> writeList(String key, String json, bool isEmpty,\n"
+    "          {bool allow = false}) async {",
+    "trava anti-apagar por lista (assinatura)")
+_rep111(
+    "if (!allowEmpty && isEmpty && current != null && current != '[]') {",
+    "if (!allowEmpty && !allow && isEmpty && current != null && current != '[]') {",
+    "trava anti-apagar por lista (condição)")
+_rep111(
+    "if (allowEmpty) await p.setString('${key}_prev', json);",
+    "if (allowEmpty || allow) await p.setString('${key}_prev', json);",
+    "trava anti-apagar por lista (cópia anterior)")
 _rep111(
     "      await writeList('sales', salesJson, salesEmpty);",
     "      await writeList('sales', salesJson, salesEmpty);\n"
