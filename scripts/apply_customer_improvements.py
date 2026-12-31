@@ -13358,8 +13358,8 @@ _rep111(
     "  );",
     "resumo da restauração")
 _rep111(
-    "  int salesCount;",
-    "  int salesCount;\n  int? productsCount;",
+    "int salesCount;",
+    "int salesCount;\n  int? productsCount;",
     "contagem de produtos no backup")
 _rep111(
     "    salesCount = decoded['sales'] is List ? (decoded['sales'] as List).length : 0;",
@@ -13379,14 +13379,12 @@ _rep111(
 
 # Aba Produtos na barra inferior, entre Clientes e Gestão.
 _rep111(
-    "        ToolsPage(store: widget.store),",
-    "        ProductsPage(store: widget.store),\n"
-    "        ToolsPage(store: widget.store),",
+    "ToolsPage(store: widget.store),",
+    "ProductsPage(store: widget.store),\n        ToolsPage(store: widget.store),",
     "página de produtos")
 _rep111(
-    "            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),",
-    "            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),\n"
-    "            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),",
+    "NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),",
+    "NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),\n            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),",
     "aba Produtos na barra")
 # Gestão andou de 3 para 4: atalho Configurações e aviso de backup.
 _nav111_count = s.count("onNavigate(3)")
