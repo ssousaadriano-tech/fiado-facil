@@ -13124,3 +13124,700 @@ main.write_text(s)
 print("Versão 1.10.0: vários itens no Novo fiado somando e salvando "
       "tudo junto, campo de produto vazio e nome da empresa uma vez "
       "só nas mensagens (sem assinatura duplicada).")
+
+
+# --- 1.11.0: lista de produtos com aba própria + seletor no fiado.
+# Pedidos dele em 2026-12-31: na descrição do produto, um "maisinho"
+# para selecionar da lista de produtos, e a lista numa aba principal,
+# junto de Início, Vendas, Clientes e Gestão. Barra inferior vira
+# Início, Vendas, Clientes, Produtos, Gestão (Gestão anda de 3 para 4;
+# todos os onNavigate(3) apontavam para a Gestão). Produto tem nome e
+# preço; no Novo/Editar fiado, o botão + ao lado da descrição abre o
+# seletor e preenche descrição e valor, faltando só a quantidade
+# (continua vazia/obrigatória). Digitar avulso continua possível.
+# Dados: chave 'products' com as mesmas proteções (saves serializados,
+# cópia anterior products_prev, trava anti-apagar, recuperar dados
+# anteriores). Backup inclui produtos; backup antigo sem o campo
+# restaura sem apagar os produtos atuais, como a chave Pix. Excluir
+# produto não altera fiados já lançados (o item guarda nome e valor).
+def _rep111(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.11.0): {label}")
+    s = s.replace(old, new, 1)
+
+
+# Modelo do produto cadastrado.
+_rep111(
+    "/// Um item de uma compra fiada:",
+    "/// Produto cadastrado na aba Produtos: nome e preço de cada um.\n"
+    "/// Serve para preencher o item do fiado pelo botão +; o fiado\n"
+    "/// guarda nome e valor no próprio item, então excluir ou mudar o\n"
+    "/// produto depois não altera fiados já lançados.\n"
+    "class Product {\n"
+    "  Product({required this.id, required this.name, required this.price});\n"
+    "  final String id;\n"
+    "  String name;\n"
+    "  double price;\n"
+    "  Map<String, dynamic> toJson() =>\n"
+    "      {'id': id, 'name': name, 'price': price};\n"
+    "  factory Product.fromJson(Map<String, dynamic> j) => Product(\n"
+    "      id: (j['id'] ?? '').toString(),\n"
+    "      name: (j['name'] ?? '').toString(),\n"
+    "      price: (j['price'] as num?)?.toDouble() ?? 0);\n"
+    "}\n"
+    "\n"
+    "/// Um item de uma compra fiada:",
+    "modelo de produto")
+
+# Lista de produtos na store, carregada com fallback para a cópia.
+_rep111(
+    "  final List<SaleRecord> sales = [];",
+    "  final List<SaleRecord> sales = [];\n"
+    "  final List<Product> products = [];\n"
+    "\n"
+    "  /// Produtos em ordem de nome, para a aba e para o seletor.\n"
+    "  List<Product> get sortedProducts => [...products]..sort((a, b) =>\n"
+    "      a.name.toLowerCase().compareTo(b.name.toLowerCase()));",
+    "lista de produtos na store")
+_rep111(
+    "    sales.addAll(_decodeStored('sales', SaleRecord.fromJson));",
+    "    sales.addAll(_decodeStored('sales', SaleRecord.fromJson));\n"
+    "    products.addAll(_decodeStored('products', Product.fromJson)\n"
+    "        .where((p) => p.name.trim().isNotEmpty && p.price > 0));",
+    "carga de produtos")
+
+# Save serializado cobrindo produtos, com trava anti-apagar própria:
+# excluir o último produto usa allowEmptyProducts e não mexe na cópia
+# anterior das outras listas.
+_rep111(
+    "  Future<void> save({bool allowEmpty = false}) {",
+    "  Future<void> save(\n"
+    "      {bool allowEmpty = false, bool allowEmptyProducts = false}) {",
+    "assinatura do save")
+_rep111(
+    "    final salesJson = jsonEncode(sales.map((x) => x.toJson()).toList());",
+    "    final salesJson = jsonEncode(sales.map((x) => x.toJson()).toList());\n"
+    "    final productsJson =\n"
+    "        jsonEncode(products.map((x) => x.toJson()).toList());",
+    "snapshot de produtos no save")
+_rep111(
+    "    final salesEmpty = sales.isEmpty;",
+    "    final salesEmpty = sales.isEmpty;\n"
+    "    final productsEmpty = products.isEmpty;",
+    "produtos vazios no save")
+_rep111(
+    """      Future<void> writeList(String key, String json, bool isEmpty) async {
+        final current = p.getString(key);
+        if (!allowEmpty && isEmpty && current != null && current != '[]') {
+          return; // trava: não apagar dados existentes com lista vazia
+        }
+        if (current != null && current != json) {
+          await p.setString('${key}_prev', current);
+        }
+        await p.setString(key, json);
+        if (allowEmpty) await p.setString('${key}_prev', json);
+      }""",
+    """      Future<void> writeList(String key, String json, bool isEmpty,
+          {bool allow = false}) async {
+        final current = p.getString(key);
+        if (!allowEmpty &&
+            !allow &&
+            isEmpty &&
+            current != null &&
+            current != '[]') {
+          return; // trava: não apagar dados existentes com lista vazia
+        }
+        if (current != null && current != json) {
+          await p.setString('${key}_prev', current);
+        }
+        await p.setString(key, json);
+        if (allowEmpty || allow) await p.setString('${key}_prev', json);
+      }""",
+    "trava anti-apagar por lista")
+_rep111(
+    "      await writeList('sales', salesJson, salesEmpty);",
+    "      await writeList('sales', salesJson, salesEmpty);\n"
+    "      await writeList('products', productsJson, productsEmpty,\n"
+    "          allow: allowEmptyProducts);",
+    "gravação de produtos")
+
+# Recuperar dados anteriores também volta os produtos da cópia. Se a
+# cópia nunca existiu (antes da 1.11.0), os produtos atuais ficam.
+_rep111(
+    "    final prevSales = _decodeStored('sales_prev', SaleRecord.fromJson);",
+    "    final prevSales = _decodeStored('sales_prev', SaleRecord.fromJson);\n"
+    "    final prevProductsRaw = prefs?.getString('products_prev');\n"
+    "    final prevProducts = _decodeStored('products_prev', Product.fromJson)\n"
+    "        .where((p) => p.name.trim().isNotEmpty && p.price > 0)\n"
+    "        .toList();",
+    "cópia anterior de produtos")
+_rep111(
+    "    if (prevCustomers.isEmpty && prevDebts.isEmpty && prevSales.isEmpty) {",
+    "    if (prevCustomers.isEmpty &&\n"
+    "        prevDebts.isEmpty &&\n"
+    "        prevSales.isEmpty &&\n"
+    "        prevProducts.isEmpty) {",
+    "sem cópia anterior")
+_rep111(
+    """    sales
+      ..clear()
+      ..addAll(prevSales);""",
+    """    sales
+      ..clear()
+      ..addAll(prevSales);
+    if (prevProductsRaw != null) {
+      products
+        ..clear()
+        ..addAll(prevProducts);
+    }""",
+    "recuperar produtos anteriores")
+
+# CRUD de produtos na store.
+_rep111(
+    "  Debt addDebt(String customerId, String description, double amount, DateTime due,",
+    """  Product addProduct(String name, double price) {
+    final product = Product(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        name: name.trim(),
+        price: price);
+    products.add(product);
+    save();
+    return product;
+  }
+
+  void updateProduct(Product product,
+      {required String name, required double price}) {
+    product.name = name.trim();
+    product.price = price;
+    save();
+  }
+
+  void deleteProduct(String productId) {
+    products.removeWhere((p) => p.id == productId);
+    save(allowEmptyProducts: true);
+  }
+
+  Debt addDebt(String customerId, String description, double amount, DateTime due,""",
+    "CRUD de produtos")
+
+# Backup inclui produtos; backup antigo sem o campo mantém os atuais.
+_rep111(
+    "  'sales': store.sales.map((v) => v.toJson()).toList(),",
+    "  'sales': store.sales.map((v) => v.toJson()).toList(),\n"
+    "  'products': store.products.map((p) => p.toJson()).toList(),",
+    "produtos no backup")
+_rep111(
+    "({int customers, int debts, int sales}) _restoreBackup(AppStore store, String content) {",
+    "({int customers, int debts, int sales, int products}) _restoreBackup(\n"
+    "    AppStore store, String content) {",
+    "assinatura da restauração")
+_rep111(
+    """  final rawSales = decoded['sales'];
+  final sales = rawSales is List
+      ? rawSales
+          .map((x) => SaleRecord.fromJson(Map<String, dynamic>.from(x as Map)))
+          .toList()
+      : <SaleRecord>[];""",
+    """  final rawSales = decoded['sales'];
+  final sales = rawSales is List
+      ? rawSales
+          .map((x) => SaleRecord.fromJson(Map<String, dynamic>.from(x as Map)))
+          .toList()
+      : <SaleRecord>[];
+  // Backup antigo, sem produtos: mantém os produtos atuais do aparelho,
+  // igual à regra da chave Pix. Com produtos, substitui a lista.
+  final rawProducts = decoded['products'];
+  final products = rawProducts is List
+      ? rawProducts
+          .map((x) => Product.fromJson(Map<String, dynamic>.from(x as Map)))
+          .where((p) => p.name.trim().isNotEmpty && p.price > 0)
+          .toList()
+      : null;""",
+    "produtos na restauração")
+_rep111(
+    """  store.sales
+    ..clear()
+    ..addAll(sales);""",
+    """  store.sales
+    ..clear()
+    ..addAll(sales);
+  if (products != null) {
+    store.products
+      ..clear()
+      ..addAll(products);
+  }""",
+    "aplicar produtos restaurados")
+_rep111(
+    "  return (customers: customers.length, debts: debts.length, sales: sales.length);",
+    "  return (\n"
+    "    customers: customers.length,\n"
+    "    debts: debts.length,\n"
+    "    sales: sales.length,\n"
+    "    products: store.products.length\n"
+    "  );",
+    "resumo da restauração")
+_rep111(
+    "  int salesCount;",
+    "  int salesCount;\n  int? productsCount;",
+    "contagem de produtos no backup")
+_rep111(
+    "    salesCount = decoded['sales'] is List ? (decoded['sales'] as List).length : 0;",
+    "    salesCount = decoded['sales'] is List ? (decoded['sales'] as List).length : 0;\n"
+    "    productsCount =\n"
+    "        decoded['products'] is List ? (decoded['products'] as List).length : null;",
+    "contar produtos do backup")
+_rep111(
+    r"""    content: Text('O backup tem $customersCount cliente(s), $debtsCount fiado(s) e $salesCount venda(s).\n\n'""",
+    r"""    content: Text('O backup tem $customersCount cliente(s), $debtsCount fiado(s), $salesCount venda(s)'
+        '${productsCount == null ? ' e não traz produtos (os atuais ficam)' : ' e $productsCount produto(s)'}.\n\n'""",
+    "confirmação de restauração com produtos")
+_rep111(
+    """      content: Text('Backup restaurado: ${summary.customers} cliente(s), ${summary.debts} fiado(s) e ${summary.sales} venda(s).')));""",
+    """      content: Text('Backup restaurado: ${summary.customers} cliente(s), ${summary.debts} fiado(s), ${summary.sales} venda(s) e ${summary.products} produto(s).')));""",
+    "aviso de backup restaurado com produtos")
+
+# Aba Produtos na barra inferior, entre Clientes e Gestão.
+_rep111(
+    "        ToolsPage(store: widget.store),",
+    "        ProductsPage(store: widget.store),\n"
+    "        ToolsPage(store: widget.store),",
+    "página de produtos")
+_rep111(
+    "            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),",
+    "            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),\n"
+    "            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),",
+    "aba Produtos na barra")
+# Gestão andou de 3 para 4: atalho Configurações e aviso de backup.
+_nav111_count = s.count("onNavigate(3)")
+if _nav111_count == 0:
+    raise SystemExit("Atalhos para a Gestão não localizados (1.11.0).")
+s = s.replace("onNavigate(3)", "onNavigate(4)")
+
+# Tela de produtos, cadastro/edição e seletor, antes dos rascunhos de
+# item do fiado.
+_rep111(
+    "/// Rascunho de um item nos diálogos de fiado (Novo/Editar).",
+    r'''/// Cadastro/edição de produto: nome e preço obrigatórios, preço
+/// maior que zero, erro visível mantendo o digitado. Devolve o
+/// produto salvo, ou null se cancelar.
+Future<Product?> _productDialog(BuildContext context, AppStore store,
+    {Product? existing}) async {
+  final name = TextEditingController(text: existing?.name ?? '');
+  final price = TextEditingController(
+      text: existing == null
+          ? ''
+          : existing.price.toStringAsFixed(2).replaceAll('.', ','));
+  String? error;
+  final result = await showDialog<Product>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
+        title: Text(existing == null ? 'Novo produto' : 'Editar produto'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: name,
+            textCapitalization: TextCapitalization.sentences,
+            autofocus: existing == null,
+            onChanged: (_) => setDialogState(() => error = null),
+            decoration: const InputDecoration(
+                labelText: 'Nome do produto', hintText: 'Ex.: sabonete'),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: price,
+            onTap: () => price.selection = TextSelection(
+                baseOffset: 0, extentOffset: price.text.length),
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            onChanged: (_) => setDialogState(() => error = null),
+            decoration: const InputDecoration(
+                labelText: 'Preço de cada um (R\$)',
+                hintText: 'Ex.: 14,00',
+                prefixText: 'R\$ '),
+          ),
+          if (error != null) ...[
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Text(error!,
+                  style: const TextStyle(
+                      color: Colors.red, fontWeight: FontWeight.w600)),
+            ),
+          ],
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () {
+              final productName = name.text.trim();
+              final parsed = _parseMoneyInput(price.text);
+              if (productName.isEmpty) {
+                setDialogState(
+                    () => error = 'Informe o nome do produto.');
+                return;
+              }
+              if (parsed == null || parsed <= 0) {
+                setDialogState(() => error =
+                    'Informe o preço, maior que zero, por exemplo 14,00.');
+                return;
+              }
+              final Product saved;
+              if (existing == null) {
+                saved = store.addProduct(productName, parsed);
+              } else {
+                store.updateProduct(existing,
+                    name: productName, price: parsed);
+                saved = existing;
+              }
+              Navigator.pop(ctx, saved);
+            },
+            child: const Text('Salvar produto'),
+          ),
+        ],
+      ),
+    ),
+  );
+  // Espera a animação de saída do diálogo para descartar os campos.
+  Future<void>.delayed(const Duration(milliseconds: 300), () {
+    name.dispose();
+    price.dispose();
+  });
+  return result;
+}
+
+/// Seletor de produto do botão + no item do fiado: busca + lista com
+/// nome e preço. Lista vazia (ou busca sem resultado) oferece
+/// cadastrar ali mesmo, sem perder os itens já digitados no diálogo
+/// do fiado, e já devolve o produto recém-cadastrado escolhido.
+Future<Product?> _pickProduct(BuildContext context, AppStore store) async {
+  final search = TextEditingController();
+  final result = await showDialog<Product>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) {
+        final query = search.text.trim().toLowerCase();
+        final visible = store.sortedProducts
+            .where((p) =>
+                query.isEmpty || p.name.toLowerCase().contains(query))
+            .toList();
+        return AlertDialog(
+          title: const Text('Escolher produto'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: search,
+                onChanged: (_) => setDialogState(() {}),
+                decoration: const InputDecoration(
+                  hintText: 'Buscar produto',
+                  prefixIcon: Icon(Icons.search),
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (visible.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  child: Text(
+                    store.products.isEmpty
+                        ? 'Nenhum produto cadastrado ainda. '
+                            'Cadastre o primeiro e ele já entra no item.'
+                        : 'Nenhum produto com esse nome na lista.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: _muted),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 320,
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: visible.length,
+                    itemBuilder: (_, i) {
+                      final product = visible[i];
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: _softIconCircle(
+                            Icons.inventory_2_outlined, _brandGreen,
+                            radius: 19),
+                        title: Text(product.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis),
+                        trailing: Text(money.format(product.price),
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                color: _brandDark)),
+                        onTap: () => Navigator.pop(ctx, product),
+                      );
+                    },
+                  ),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancelar')),
+            FilledButton.icon(
+              onPressed: () async {
+                final created = await _productDialog(ctx, store);
+                if (created != null && ctx.mounted) {
+                  Navigator.pop(ctx, created);
+                }
+              },
+              icon: const Icon(Icons.add),
+              label: const Text('Novo produto'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  Future<void>.delayed(
+      const Duration(milliseconds: 300), search.dispose);
+  return result;
+}
+
+/// Aba Produtos: lista cadastrada com nome e preço, busca, novo
+/// produto visível, editar e excluir com confirmação.
+class ProductsPage extends StatefulWidget {
+  const ProductsPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<ProductsPage> createState() => _ProductsPageState();
+}
+
+class _ProductsPageState extends State<ProductsPage> {
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirmDelete(Product product) async {
+    final store = widget.store;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Excluir produto?'),
+        content: Text(
+            'Excluir "${product.name}" da lista de produtos? '
+            'Os fiados já lançados com ele não mudam.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Excluir'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      store.deleteProduct(product.id);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Produto "${product.name}" excluído.')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final query = _search.text.trim().toLowerCase();
+    final visible = store.sortedProducts
+        .where((p) => query.isEmpty || p.name.toLowerCase().contains(query))
+        .toList();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Buscar produto',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: () => _productDialog(context, store),
+            icon: const Icon(Icons.add),
+            label: const Text('Novo produto'),
+          ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            store.products.isEmpty
+                ? 'Cadastre os produtos que você mais vende fiado. '
+                    'Depois, no Novo fiado, toque no + ao lado da '
+                    'descrição para escolher da lista.'
+                : '${store.products.length} '
+                    '${store.products.length == 1 ? 'produto cadastrado' : 'produtos cadastrados'} • '
+                    'no fiado, toque no + para escolher',
+            style: const TextStyle(fontSize: 12.5, color: _muted),
+          ),
+        ),
+      ),
+      Expanded(
+        child: visible.isEmpty
+            ? Center(
+                child: _emptyState(
+                Icons.inventory_2_outlined,
+                store.products.isEmpty
+                    ? 'Nenhum produto cadastrado'
+                    : 'Nenhum produto nessa busca',
+                store.products.isEmpty
+                    ? 'Toque em Novo produto e cadastre o primeiro, '
+                        'com nome e preço.'
+                    : 'Confira o nome ou cadastre um produto novo.'))
+            : ListView.builder(
+                padding: const EdgeInsets.all(12),
+                itemCount: visible.length,
+                itemBuilder: (_, i) {
+                  final product = visible[i];
+                  return Card(
+                    color: Colors.white,
+                    child: ListTile(
+                      leading: _softIconCircle(
+                          Icons.inventory_2_outlined, _brandGreen,
+                          radius: 20),
+                      title: Text(product.name,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                          'Preço de cada um: ${money.format(product.price)}'),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        IconButton(
+                          tooltip: 'Editar ${product.name}',
+                          onPressed: () => _productDialog(context, store,
+                              existing: product),
+                          icon: const Icon(Icons.edit_outlined),
+                        ),
+                        IconButton(
+                          tooltip: 'Excluir ${product.name}',
+                          onPressed: () => _confirmDelete(product),
+                          icon: const Icon(Icons.delete_outline,
+                              color: Colors.red),
+                        ),
+                      ]),
+                      onTap: () => _productDialog(context, store,
+                          existing: product),
+                    ),
+                  );
+                },
+              ),
+      ),
+    ]);
+  }
+}
+
+/// Rascunho de um item nos diálogos de fiado (Novo/Editar).''',
+    "aba Produtos, cadastro e seletor")
+
+# Botão + em cada item do Novo/Editar fiado, ao lado da descrição.
+_rep111(
+    """Widget _debtItemsEditor({
+  required List<_DebtItemDraft> drafts,""",
+    """Widget _debtItemsEditor({
+  required BuildContext context,
+  required AppStore store,
+  required List<_DebtItemDraft> drafts,""",
+    "editor de itens recebe contexto e store")
+_rep111(
+    """      _debtItemsEditor(
+        drafts: drafts,""",
+    """      _debtItemsEditor(
+        context: ctx,
+        store: store,
+        drafts: drafts,""",
+    "seletor no Novo fiado")
+_rep111(
+    """          _debtItemsEditor(
+            drafts: drafts,""",
+    """          _debtItemsEditor(
+            context: ctx,
+            store: store,
+            drafts: drafts,""",
+    "seletor no Editar fiado")
+_rep111(
+    """          TextField(
+            controller: drafts[i].description,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => onChanged(),
+            decoration: const InputDecoration(
+                labelText: 'Produto / descrição',
+                hintText: 'Ex.: sabonete'),
+          ),""",
+    """          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: TextField(
+                controller: drafts[i].description,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => onChanged(),
+                decoration: const InputDecoration(
+                    labelText: 'Produto / descrição',
+                    hintText: 'Ex.: sabonete'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              tooltip: 'Escolher da lista de produtos',
+              onPressed: () async {
+                final product = await _pickProduct(context, store);
+                if (product == null) return;
+                drafts[i].description.text = product.name;
+                drafts[i].unitPrice.text =
+                    product.price.toStringAsFixed(2).replaceAll('.', ',');
+                onChanged();
+              },
+              icon: const Icon(Icons.add),
+            ),
+          ]),""",
+    "botão + da lista de produtos")
+
+# Conferências finais e versão 1.11.0 sincronizada.
+for _needle111 in ("label: 'Produtos'", "Novo produto", "Escolher produto",
+                   "Escolher da lista de produtos", "ProductsPage",
+                   "class Product", "'products': store.products",
+                   "Adicionar outro item", "Total da compra",
+                   "grátis até 50 clientes"):
+    if _needle111 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.11.0): {_needle111}")
+if "onNavigate(3)" in s:
+    raise SystemExit("Atalho ainda aponta para a aba antiga (1.11.0).")
+if s.count("label: 'Produtos'") != 1:
+    raise SystemExit("Aba Produtos duplicada ou ausente (1.11.0).")
+if "'1.10.0'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.11.0).")
+s = s.replace("'1.10.0'", "'1.11.0'")
+_pubspec_1110 = Path("pubspec.yaml")
+_p1110 = _pubspec_1110.read_text()
+if "version: 1.10.0+32" not in _p1110:
+    raise SystemExit("Versão do pubspec não localizada (1.11.0).")
+_pubspec_1110.write_text(
+    _p1110.replace("version: 1.10.0+32", "version: 1.11.0+33", 1))
+
+main.write_text(s)
+print("Versão 1.11.0: aba Produtos na barra inferior (Início, Vendas, "
+      "Clientes, Produtos, Gestão), cadastro de produtos com nome e "
+      "preço e botão + no item do fiado para escolher da lista, "
+      "preenchendo descrição e valor e faltando só a quantidade.")
