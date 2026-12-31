@@ -15092,3 +15092,885 @@ main.write_text(s)
 print("Versão 1.14.0: precificação completa com custos detalhados, "
       "taxas separadas, composição do preço, simulação de desconto, "
       "salvar como produto e compartilhar cálculo.")
+
+# --- 1.15.0: fontes menores/compactas, precificação explicada com
+# ajudante matéria-prima total/unidades e campos vazios com marca
+# d'água (exemplo só ao tocar em "Ver exemplo") ---
+def _rep1150(old, new, label):
+    global s
+    if old not in s:
+        print(f"::error::Trecho nao localizado (1.15.0): {label}", flush=True)
+        raise SystemExit(f"Trecho não localizado (1.15.0): {label}")
+    s = s.replace(old, new, 1)
+
+# 1) Tema mais compacto: fonte e espaçamento menores de forma
+# uniforme, mantendo alvos tocáveis (botões 44, campos densos).
+_rep1150(
+    """      textTheme: const TextTheme(
+        titleLarge: TextStyle(
+            fontSize: 19, fontWeight: FontWeight.w800, color: _ink),
+        titleMedium: TextStyle(
+            fontSize: 15.5, fontWeight: FontWeight.w700, color: _ink),
+        bodyLarge: TextStyle(fontSize: 14.5, color: _ink, height: 1.35),
+        bodyMedium: TextStyle(fontSize: 13.5, color: _ink, height: 1.35),
+        bodySmall: TextStyle(fontSize: 11.5, color: _muted, height: 1.3),
+        labelLarge: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+      ),""",
+    """      textTheme: const TextTheme(
+        titleLarge: TextStyle(
+            fontSize: 17.5, fontWeight: FontWeight.w800, color: _ink),
+        titleMedium: TextStyle(
+            fontSize: 14.5, fontWeight: FontWeight.w700, color: _ink),
+        bodyLarge: TextStyle(fontSize: 13.5, color: _ink, height: 1.3),
+        bodyMedium: TextStyle(fontSize: 12.5, color: _ink, height: 1.3),
+        bodySmall: TextStyle(fontSize: 11, color: _muted, height: 1.25),
+        labelLarge: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+      ),""",
+    "escala tipográfica compacta")
+_rep1150("            fontSize: 20,\n            fontWeight: FontWeight.w800,\n            color: _ink,\n            letterSpacing: -0.5),",
+         "            fontSize: 18.5,\n            fontWeight: FontWeight.w800,\n            color: _ink,\n            letterSpacing: -0.5),",
+         "título da barra menor")
+_rep1150(
+    """        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        labelStyle: const TextStyle(color: _muted, fontWeight: FontWeight.w600),
+        hintStyle: const TextStyle(color: Color(0xFF93A696)),""",
+    """        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        labelStyle: const TextStyle(
+            color: _muted, fontWeight: FontWeight.w600, fontSize: 12.5),
+        hintStyle:
+            const TextStyle(color: Color(0xFF93A696), fontSize: 12.5),
+        helperStyle: const TextStyle(color: _muted, fontSize: 11, height: 1.25),""",
+    "campos compactos")
+_rep1150(
+    """          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          textStyle: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w700),""",
+    """          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700),""",
+    "botão principal compacto")
+_rep1150(
+    """          minimumSize: const Size(0, 46),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),""",
+    """          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          textStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),""",
+    "botão secundário compacto")
+_rep1150(
+    """        titleTextStyle: const TextStyle(
+            fontSize: 17.5, fontWeight: FontWeight.w800, color: _ink),
+        contentTextStyle:
+            const TextStyle(fontSize: 14, color: _ink, height: 1.4),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),""",
+    """        titleTextStyle: const TextStyle(
+            fontSize: 16, fontWeight: FontWeight.w800, color: _ink),
+        contentTextStyle:
+            const TextStyle(fontSize: 13, color: _ink, height: 1.35),
+        actionsPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),""",
+    "diálogos compactos")
+_rep1150(
+    """  Widget _sectionTitle(String title) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 9),""",
+    """  Widget _sectionTitle(String title) => Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 6),""",
+    "título de seção compacto")
+_rep1150(
+    """            width: 5,
+            height: 20,""",
+    """            width: 5,
+            height: 16,""",
+    "barrinha de seção menor")
+_rep1150(
+    """                style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: _ink)),""",
+    """                style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w800,
+                    color: _ink)),""",
+    "fonte do título de seção")
+_rep1150(
+    """      return ListView(padding: const EdgeInsets.all(16), children: [
+        _pricingSection(),
+        const SizedBox(height: 24),
+      ]);""",
+    """      return ListView(padding: const EdgeInsets.fromLTRB(14, 10, 14, 16), children: [
+        _pricingSection(),
+        const SizedBox(height: 16),
+      ]);""",
+    "aba Preço compacta")
+
+# Linhas do detalhamento de preço menores.
+_rep1150(
+    """            child: Text(label,
+                style: TextStyle(
+                    fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                    color: color)),""",
+    """            child: Text(label,
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: bold ? FontWeight.bold : FontWeight.normal,
+                    color: color)),""",
+    "rótulo do detalhamento menor")
+_rep1150(
+    """              style: TextStyle(
+                  fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+                  color: color)),""",
+    """              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: bold ? FontWeight.bold : FontWeight.w600,
+                  color: color)),""",
+    "valor do detalhamento menor")
+
+# 2) Novo/Editar fiado compacto: vários itens legíveis rolando.
+_rep1150("        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),",
+         "        padding: const EdgeInsets.fromLTRB(10, 6, 10, 9),",
+         "cartão do item compacto")
+_rep1150(
+    """                padding: const EdgeInsets.only(bottom: 10),
+                child: Text('Item ${i + 1}',
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w800)),""",
+    """                padding: const EdgeInsets.only(bottom: 6),
+                child: Text('Item ${i + 1}',
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w800)),""",
+    "título do item menor")
+_rep1150(
+    """          TextField(
+            controller: drafts[i].description,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => onChanged(),
+            decoration: const InputDecoration(
+                labelText: 'Produto / descrição',
+                hintText: 'Ex.: sabonete'),
+          ),
+          const SizedBox(height: 8),""",
+    """          TextField(
+            controller: drafts[i].description,
+            textCapitalization: TextCapitalization.sentences,
+            style: const TextStyle(fontSize: 13.5),
+            onChanged: (_) => onChanged(),
+            decoration: const InputDecoration(
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                labelText: 'Produto / descrição',
+                hintText: 'Ex.: sabonete'),
+          ),
+          const SizedBox(height: 6),""",
+    "campo de produto compacto")
+_rep1150(
+    """            child: FilledButton.icon(
+              onPressed: () async {
+                final product = await _pickProduct(context, store);""",
+    """            child: FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  textStyle: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700)),
+              onPressed: () async {
+                final product = await _pickProduct(context, store);""",
+    "botão da lista compacto")
+_rep1150(
+    """          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: drafts[i].quantity,""",
+    """          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(
+              flex: 4,
+              child: TextField(
+                controller: drafts[i].quantity,
+                style: const TextStyle(fontSize: 13.5),""",
+    "quantidade compacta")
+_rep1150(
+    """                decoration: const InputDecoration(
+                    labelText: 'Quantidade', hintText: 'Ex.: 2'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: drafts[i].unitPrice,""",
+    """                decoration: const InputDecoration(
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    labelText: 'Quantidade', hintText: 'Ex.: 2'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 5,
+              child: TextField(
+                controller: drafts[i].unitPrice,
+                style: const TextStyle(fontSize: 13.5),""",
+    "valor compacto")
+_rep1150(
+    """                decoration: const InputDecoration(
+                    labelText: 'Valor de cada um (R\\$)',
+                    hintText: 'Ex.: 14,00',
+                    prefixText: 'R\\$ '),""",
+    """                decoration: const InputDecoration(
+                    isDense: true,
+                    contentPadding:
+                        EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    labelText: 'Valor de cada um',
+                    hintText: 'Ex.: 14,00',
+                    prefixText: 'R\\$ '),""",
+    "rótulo do valor sem truncar")
+_rep1150(
+    """          const SizedBox(height: 6),
+          Text(
+            drafts[i].subtotal == null""",
+    """          const SizedBox(height: 5),
+          Text(
+            drafts[i].subtotal == null""",
+    "conta do item compacta")
+_rep1150(
+    """            style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: _brandDark),""",
+    """            style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: _brandDark),""",
+    "fonte da conta do item")
+_rep1150("      const SizedBox(height: 10),\n    ],\n    Align(\n      alignment: Alignment.centerLeft,\n      child: OutlinedButton.icon(",
+         "      const SizedBox(height: 8),\n    ],\n    Align(\n      alignment: Alignment.centerLeft,\n      child: OutlinedButton.icon(",
+         "espaço entre itens menor")
+_rep1150(
+    """    const SizedBox(height: 12),
+    Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),""",
+    """    const SizedBox(height: 9),
+    Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),""",
+    "total da compra compacto")
+_rep1150(
+    """            style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+                color: _brandDark),""",
+    """            style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w800,
+                color: _brandDark),""",
+    "fonte do total da compra")
+_rep1150("    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),\n    title: const Text('Novo fiado'),",
+         "    insetPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),\n    title: const Text('Novo fiado'),",
+         "diálogo Novo fiado mais largo")
+
+# 3) Precificação: campos vazios, marca d'água, R$/% e ajudas.
+_rep1150(
+    """  final cost = TextEditingController(text: '50');
+  final expenses = TextEditingController(text: '5');
+  final margin = TextEditingController(text: '30');
+  final tax = TextEditingController(text: '8');""",
+    """  final cost = TextEditingController();
+  final expenses = TextEditingController();
+  final margin = TextEditingController();
+  final tax = TextEditingController();
+  final rawTotal = TextEditingController();
+  final rawUnits = TextEditingController();""",
+    "campos da precificação vazios")
+_rep1150(
+    """    discount.dispose();
+    shopName.dispose();""",
+    """    discount.dispose();
+    rawTotal.dispose();
+    rawUnits.dispose();
+    shopName.dispose();""",
+    "dispose do ajudante")
+_rep1150(
+    """Widget _numberField(String label, TextEditingController c, [VoidCallback? changed]) => Padding(
+  padding: const EdgeInsets.only(bottom: 12),
+  child: TextField(controller: c, keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    decoration: InputDecoration(labelText: label),
+    onChanged: (_) => changed?.call()));""",
+    """Widget _numberField(String label, TextEditingController c,
+        [VoidCallback? changed,
+        String? hint,
+        String? helper,
+        String? prefix,
+        String? suffix]) =>
+    Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: TextField(
+        controller: c,
+        style: const TextStyle(fontSize: 13.5),
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        decoration: InputDecoration(
+          isDense: true,
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          labelText: label,
+          hintText: hint,
+          helperText: helper,
+          helperMaxLines: 3,
+          prefixText: prefix,
+          suffixText: suffix,
+        ),
+        onChanged: (_) => changed?.call(),
+      ),
+    );""",
+    "campo numérico com marca d'água e ajuda")
+
+_pricing1150 = r'''
+  Widget _pricingSection() {
+    double? opt(TextEditingController c) =>
+        c.text.trim().isEmpty ? 0 : _fieldValue(c);
+    final costValue = opt(cost);
+    final expensesValue = opt(expenses);
+    final marginValue = opt(margin);
+    final taxValue = opt(tax);
+    final rawTotalValue = opt(rawTotal);
+    final rawUnitsValue = opt(rawUnits);
+    final rawUnitCost = (rawTotalValue != null &&
+            rawUnitsValue != null &&
+            rawTotalValue > 0 &&
+            rawUnitsValue > 0)
+        ? rawTotalValue / rawUnitsValue
+        : null;
+    final nothingFilled = [cost, expenses, margin, tax, laborCost,
+      packagingCost, freightCost, otherCosts, cardFee, commissionFee,
+      otherFees].every((c) => c.text.trim().isEmpty);
+    final laborValue = opt(laborCost);
+    final packagingValue = opt(packagingCost);
+    final freightValue = opt(freightCost);
+    final otherCostValue = opt(otherCosts);
+    final cardValue = opt(cardFee);
+    final commissionValue = opt(commissionFee);
+    final otherFeeValue = opt(otherFees);
+    final discountValue = opt(discount);
+    final all = [costValue, expensesValue, marginValue, taxValue,
+      laborValue, packagingValue, freightValue, otherCostValue,
+      cardValue, commissionValue, otherFeeValue, discountValue];
+    final fixed = n + e + (laborValue ?? 0) + (packagingValue ?? 0) +
+        (freightValue ?? 0) + (otherCostValue ?? 0);
+    final feeRate = t + (cardValue ?? 0) / 100 +
+        (commissionValue ?? 0) / 100 + (otherFeeValue ?? 0) / 100;
+    final totalRate = m + feeRate;
+    final calcPrice = totalRate >= 1 ? 0.0 : fixed / (1 - totalRate);
+    String? problem;
+    if (all.any((v) => v == null)) {
+      problem = 'Confira os campos: use só números, por exemplo 14,00. '
+          'Campo opcional vazio vale zero.';
+    } else if (all.any((v) => v! < 0)) {
+      problem = 'Os valores não podem ser negativos. Confira os campos.';
+    } else if (nothingFilled) {
+      problem = 'Preencha os campos para calcular. Comece pela '
+          'matéria-prima / produto e pela margem que você quer, ou '
+          'toque em Ver exemplo para ver uma conta pronta.';
+    } else if (fixed <= 0) {
+      problem = 'Informe a matéria-prima / produto ou algum custo por '
+          'unidade para calcular o preço.';
+    } else if (totalRate >= 1) {
+      problem = 'Margem + taxas somam ${_pct(totalRate)} do preço de '
+          'venda. Juntos, precisam ficar abaixo de 100%, senão não '
+          'sobra nada para pagar os custos.';
+    } else if ((discountValue ?? 0) >= 100) {
+      problem = 'O desconto precisa ficar abaixo de 100%.';
+    }
+    final priceCents = (calcPrice * 100).round();
+    int cents(double v) => (v * 100).round();
+    final costParts = <(String, int)>[
+      ('Matéria-prima / produto', cents(n)),
+      if (e > 0) ('Despesas por unidade', cents(e)),
+      if ((laborValue ?? 0) > 0) ('Mão de obra', cents(laborValue!)),
+      if ((packagingValue ?? 0) > 0)
+        ('Embalagem', cents(packagingValue!)),
+      if ((freightValue ?? 0) > 0) ('Frete / entrega', cents(freightValue!)),
+      if ((otherCostValue ?? 0) > 0)
+        ('Outras despesas', cents(otherCostValue!)),
+    ];
+    final feeParts = <(String, double, int)>[
+      if (t > 0) ('Tributos', t, cents(calcPrice * t)),
+      if ((cardValue ?? 0) > 0)
+        ('Taxa de cartão', cardValue! / 100,
+            cents(calcPrice * cardValue / 100)),
+      if ((commissionValue ?? 0) > 0)
+        ('Comissão de marketplace / entrega', commissionValue! / 100,
+            cents(calcPrice * commissionValue / 100)),
+      if ((otherFeeValue ?? 0) > 0)
+        ('Outras taxas', otherFeeValue! / 100,
+            cents(calcPrice * otherFeeValue / 100)),
+    ];
+    final costsCents = costParts.fold(0, (s, p) => s + p.$2);
+    final feesCents = feeParts.fold(0, (s, p) => s + p.$3);
+    final profitCents = priceCents - costsCents - feesCents;
+    final profitFraction = priceCents > 0 ? profitCents / priceCents : 0.0;
+    final markup = fixed > 0 ? (calcPrice - fixed) / fixed : 0.0;
+    final minPrice = feeRate >= 1
+        ? 0.0
+        : (fixed / (1 - feeRate) * 100).round() / 100;
+    final maxDiscount =
+        calcPrice > 0 ? (1 - minPrice / calcPrice).clamp(0.0, 1.0).toDouble() : 0.0;
+    final discRate = (discountValue ?? 0) / 100;
+    final discPrice = calcPrice * (1 - discRate);
+    final discProfit = discPrice * (1 - feeRate) - fixed;
+    String shareText() {
+      final b = StringBuffer()
+        ..writeln('*Cálculo de preço — Fiado Livre*');
+      for (final p in costParts) {
+        b.writeln('${p.$1}: ${money.format(p.$2 / 100)}');
+      }
+      b.writeln('Custo total por unidade: ${money.format(costsCents / 100)}');
+      for (final p in feeParts) {
+        b.writeln('${p.$1} (${_pct(p.$2)}): ${money.format(p.$3 / 100)}');
+      }
+      b
+        ..writeln('Margem desejada: ${_pct(m)}')
+        ..writeln('*Preço de venda sugerido: ${money.format(priceCents / 100)}*')
+        ..writeln('Lucro por unidade: ${money.format(profitCents / 100)} '
+            '(${_pct(profitFraction)} do preço)')
+        ..writeln('Markup sobre os custos: ${_pct(markup)}')
+        ..writeln('Preço mínimo sem prejuízo: ${money.format(minPrice)}');
+      if (discRate > 0) {
+        b
+          ..writeln('Com desconto de ${_pct(discRate)}: '
+              '${money.format(discPrice)}')
+          ..writeln('Lucro com desconto: ${money.format(discProfit)}');
+      }
+      return b.toString().trim();
+    }
+
+    Future<void> saveAsProduct() async {
+      final name = TextEditingController();
+      String? error;
+      final chosen = await showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Salvar como produto'),
+            content: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text('Preço sugerido: ${money.format(priceCents / 100)}. '
+                  'Ele entra na aba Produtos para usar no fiado.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: name,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                onChanged: (_) => setDialogState(() => error = null),
+                decoration: const InputDecoration(
+                    labelText: 'Nome do produto',
+                    hintText: 'Ex.: sabonete'),
+              ),
+              if (error != null) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(error!,
+                      style: const TextStyle(
+                          color: Colors.red, fontWeight: FontWeight.w600)),
+                ),
+              ],
+            ]),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancelar')),
+              FilledButton(
+                onPressed: () {
+                  if (name.text.trim().isEmpty) {
+                    setDialogState(
+                        () => error = 'Informe o nome do produto.');
+                    return;
+                  }
+                  Navigator.pop(ctx, name.text.trim());
+                },
+                child: const Text('Salvar produto'),
+              ),
+            ],
+          ),
+        ),
+      );
+      Future<void>.delayed(const Duration(milliseconds: 300), name.dispose);
+      if (chosen == null || !mounted) return;
+      final priceValue = priceCents / 100;
+      Product? existing;
+      for (final p in widget.store.products) {
+        if (p.name.trim().toLowerCase() == chosen.toLowerCase()) {
+          existing = p;
+          break;
+        }
+      }
+      if (existing != null) {
+        final update = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Produto já existe'),
+            content: Text('Já existe "${existing!.name}" na lista por '
+                '${money.format(existing!.price)}. Atualizar o preço para '
+                '${money.format(priceValue)}?'),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Não atualizar')),
+              FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Atualizar preço')),
+            ],
+          ),
+        );
+        if (update != true || !mounted) return;
+        widget.store
+            .updateProduct(existing, name: existing.name, price: priceValue);
+      } else {
+        widget.store.addProduct(chosen, priceValue);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Produto "$chosen" salvo na aba Produtos por '
+                '${money.format(priceValue)}.')));
+      }
+    }
+
+    Widget legend(String label, int valueCents, Color color) => Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Row(children: [
+            Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                    color: color, borderRadius: BorderRadius.circular(3))),
+            const SizedBox(width: 8),
+            Expanded(child: Text(label)),
+            Text(
+                '${money.format(valueCents / 100)} '
+                '(${_pct(priceCents > 0 ? valueCents / priceCents : 0)})',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+          ]),
+        );
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _sectionTitle('Precificação inteligente'),
+      const Text(
+          'Descubra por quanto vender para sobrar o lucro que você quer. '
+          'Os campos começam vazios: preencha só os seus valores. '
+          'Simulação gerencial: confirme alíquotas e tratamento fiscal '
+          'com seu contador.',
+          style: TextStyle(fontSize: 12.5, height: 1.3)),
+      const SizedBox(height: 8),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: OutlinedButton.icon(
+          style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 40),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              textStyle:
+                  const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          onPressed: () => setState(() {
+            cost.text = '50,00';
+            expenses.text = '5,00';
+            margin.text = '30';
+            tax.text = '8';
+            for (final c in [laborCost, packagingCost, freightCost,
+              otherCosts, cardFee, commissionFee, otherFees, discount,
+              rawTotal, rawUnits]) {
+              c.clear();
+            }
+          }),
+          icon: const Icon(Icons.visibility_outlined, size: 18),
+          label: const Text('Ver exemplo'),
+        ),
+      ),
+      const SizedBox(height: 4),
+      _numberField('Matéria-prima / produto', cost, () => setState(() {}),
+          'Ex.: R\$ 50,00',
+          'Quanto do material ou do produto comprado entra em cada '
+              'unidade vendida. Se comprou pronto, é o preço de compra '
+              'de cada um.',
+          'R\$ '),
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+        decoration: BoxDecoration(
+            color: const Color(0xFFE5F5E9),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFFB9D8C2))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Text('Não sabe o custo por unidade? Calcule aqui:',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(
+              child: _numberField(
+                  'Gastou quanto no total?', rawTotal,
+                  () => setState(() {}), 'Ex.: R\$ 500,00', null, 'R\$ '),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _numberField('Rende quantas unidades?', rawUnits,
+                  () => setState(() {}), 'Ex.: 400'),
+            ),
+          ]),
+          if (rawUnitCost != null) ...[
+            Text(
+                '${money.format(rawTotalValue!)} ÷ '
+                '${_fmtQuantity(rawUnitsValue!)} unidades = '
+                '${money.format(rawUnitCost)} por unidade',
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF176B37))),
+            const SizedBox(height: 8),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 40),
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 12, vertical: 8),
+                  textStyle: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w700)),
+              onPressed: () => setState(() {
+                var text = rawUnitCost.toStringAsFixed(4);
+                while (text.contains('.') && text.endsWith('0')) {
+                  text = text.substring(0, text.length - 1);
+                }
+                if (text.endsWith('.')) {
+                  text = text.substring(0, text.length - 1);
+                }
+                cost.text = text.replaceAll('.', ',');
+              }),
+              icon: const Icon(Icons.check, size: 18),
+              label: Text(
+                  'Usar ${money.format(rawUnitCost)} por unidade'),
+            ),
+            const SizedBox(height: 8),
+          ] else
+            const Padding(
+              padding: EdgeInsets.only(bottom: 8),
+              child: Text(
+                  'Exemplo: gastou R\$ 500,00 de matéria-prima e rende '
+                  '400 unidades, então cada unidade custa R\$ 1,25.',
+                  style: TextStyle(fontSize: 11.5, color: Colors.black54)),
+            ),
+        ]),
+      ),
+      const SizedBox(height: 8),
+      _numberField('Despesas por unidade', expenses, () => setState(() {}),
+          'Ex.: R\$ 5,00',
+          'Gastos que entram em cada unidade vendida, fora a '
+              'matéria-prima. Ex.: gás, energia, água ou material de '
+              'limpeza divididos pelas unidades.',
+          'R\$ '),
+      _sectionTitle('Custos detalhados (opcional)'),
+      const Text('Preencha só o que tiver. Vazio vale zero.',
+          style: TextStyle(fontSize: 12, color: Colors.black54)),
+      const SizedBox(height: 8),
+      _numberField('Mão de obra por unidade', laborCost,
+          () => setState(() {}), 'Ex.: R\$ 2,00',
+          'Tempo de quem faz, dividido pelas unidades produzidas.',
+          'R\$ '),
+      _numberField('Embalagem por unidade', packagingCost,
+          () => setState(() {}), 'Ex.: R\$ 0,50',
+          'Caixa, saco, pote, rótulo ou fita de cada unidade.', 'R\$ '),
+      _numberField('Frete / entrega por unidade', freightCost,
+          () => setState(() {}), 'Ex.: R\$ 1,00',
+          'Transporte para comprar material ou entregar, dividido '
+              'pelas unidades.',
+          'R\$ '),
+      _numberField('Outras despesas por unidade', otherCosts,
+          () => setState(() {}), 'Ex.: R\$ 0,30',
+          'Qualquer outro gasto de cada unidade que não entrou acima.',
+          'R\$ '),
+      _sectionTitle('Lucro e taxas da venda'),
+      _numberField('Margem desejada', margin, () => setState(() {}),
+          'Ex.: 30',
+          'Parte do preço de venda que sobra de lucro para você. '
+              'Margem de 30% quer dizer que, de cada R\$ 100 vendidos, '
+              'R\$ 30 são lucro. Não é o mesmo que só aumentar o custo '
+              'em 30%.',
+          null, '%'),
+      _numberField('Tributos estimados sobre venda', tax,
+          () => setState(() {}), 'Ex.: 8',
+          'Imposto que sai de cada venda, em % do preço. Confirme a '
+              'alíquota com seu contador.',
+          null, '%'),
+      _numberField('Taxa de cartão (opcional)', cardFee,
+          () => setState(() {}), 'Ex.: 3',
+          'Taxa da maquininha ou do Pix parcelado, em % da venda.',
+          null, '%'),
+      _numberField('Comissão de marketplace / entrega (opcional)',
+          commissionFee, () => setState(() {}), 'Ex.: 12',
+          'Comissão do aplicativo ou da loja onde você vende, em % '
+              'da venda.',
+          null, '%'),
+      _numberField('Outras taxas (opcional)', otherFees,
+          () => setState(() {}), 'Ex.: 1',
+          'Qualquer outra taxa em % que sai do preço de venda.',
+          null, '%'),
+      _numberField('Simular desconto (opcional)', discount,
+          () => setState(() {}), 'Ex.: 10',
+          'Desconto que você pensa em dar ao cliente, para ver se '
+              'ainda sobra lucro.',
+          null, '%'),
+      const SizedBox(height: 8),
+      if (problem != null)
+        _pricingWarning(problem)
+      else
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+              color: const Color(0xFFE5F5E9),
+              borderRadius: BorderRadius.circular(18)),
+          child:
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('PREÇO DE VENDA SUGERIDO',
+                style: TextStyle(
+                    color: Color(0xFF176B37), fontWeight: FontWeight.bold)),
+            const SizedBox(height: 6),
+            Text(money.format(priceCents / 100),
+                style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF176B37))),
+            const SizedBox(height: 8),
+            const Text('De onde sai esse preço:',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            for (final p in costParts) _priceRow(p.$1, p.$2),
+            _priceRow('Custo total por unidade', costsCents, bold: true),
+            for (final p in feeParts)
+              _priceRow('${p.$1} (${_pct(p.$2)} do preço)', p.$3),
+            _priceRow(
+                'Lucro que sobra para você (${_pct(profitFraction)} do preço)',
+                profitCents,
+                color: const Color(0xFF176B37)),
+            const Divider(),
+            _priceRow('Total = preço sugerido', priceCents, bold: true),
+            const SizedBox(height: 12),
+            const Text('Composição do preço',
+                style: TextStyle(fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Row(children: [
+                Expanded(
+                    flex: costsCents <= 0 ? 1 : costsCents,
+                    child: Container(
+                        height: 18, color: const Color(0xFF5B8DEF))),
+                Expanded(
+                    flex: feesCents <= 0 ? 1 : feesCents,
+                    child: Container(
+                        height: 18, color: const Color(0xFFF2A93B))),
+                Expanded(
+                    flex: profitCents <= 0 ? 1 : profitCents,
+                    child: Container(
+                        height: 18, color: const Color(0xFF176B37))),
+              ]),
+            ),
+            legend('Custos', costsCents, const Color(0xFF5B8DEF)),
+            legend('Taxas da venda', feesCents, const Color(0xFFF2A93B)),
+            legend('Lucro', profitCents, const Color(0xFF176B37)),
+            const SizedBox(height: 10),
+            Text('Lucro por unidade: ${money.format(profitCents / 100)} '
+                '(${_pct(profitFraction)} do preço). '
+                'Markup sobre os custos: ${_pct(markup)}.'),
+            const SizedBox(height: 6),
+            Text(
+                'Preço mínimo para não ter prejuízo: '
+                '${money.format(minPrice)} (cobre custos e taxas, com '
+                'lucro zero). Abaixo disso, você perde dinheiro em cada '
+                'venda.'),
+            const SizedBox(height: 6),
+            Text(
+                'Vendendo 10 unidades nesse preço, o lucro é '
+                '${money.format(profitCents * 10 / 100)}; em 100 '
+                'unidades, ${money.format(profitCents * 100 / 100)}.'),
+            if (discRate > 0) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                    color: discProfit > 0
+                        ? const Color(0xFFFFFFFF)
+                        : const Color(0xFFFFEBEE),
+                    borderRadius: BorderRadius.circular(14)),
+                child: Text(
+                  discProfit > 0
+                      ? 'Com desconto de ${_pct(discRate)}, o preço fica '
+                          '${money.format(discPrice)} e ainda sobram '
+                          '${money.format(discProfit)} de lucro por '
+                          'unidade. Desconto máximo sem prejuízo: '
+                          '${_pct(maxDiscount)}.'
+                      : 'Atenção: desconto de ${_pct(discRate)} deixa o '
+                          'preço em ${money.format(discPrice)} e '
+                          '${discProfit < 0 ? 'dá prejuízo de ${money.format(-discProfit)}' : 'zera o lucro'} '
+                          'por unidade. Desconto máximo sem prejuízo: '
+                          '${_pct(maxDiscount)}.',
+                  style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: discProfit > 0
+                          ? const Color(0xFF176B37)
+                          : const Color(0xFFB71C1C)),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: saveAsProduct,
+              icon: const Icon(Icons.inventory_2_outlined),
+              label: const Text('Salvar como produto'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () =>
+                  _shareTextDialog(context, 'Cálculo de preço', shareText()),
+              icon: const Icon(Icons.share_outlined),
+              label: const Text('Compartilhar cálculo'),
+            ),
+          ]),
+        ),
+    ]);
+  }
+'''
+s, _pricing_count1150 = re.subn(
+    r"  Widget _pricingSection\(\) \{.*?(?=\n  Widget _sectionTitle\()",
+    lambda match: _pricing1150.strip('\n'),
+    s, count=1, flags=re.S)
+if _pricing_count1150 != 1:
+    print("::error::Secao de precificacao nao localizada (1.15.0).", flush=True)
+    raise SystemExit("Seção de precificação não localizada (1.15.0).")
+for _needle1150 in ("Ver exemplo", "Gastou quanto no total?",
+                    "Rende quantas unidades?", "por unidade",
+                    "Ex.: R\\$ 50,00", "Custos detalhados (opcional)",
+                    "Salvar como produto", "Compartilhar cálculo",
+                    "Valor de cada um", "Escolher produto da lista"):
+    if _needle1150 not in s:
+        print(f"::error::Correcao nao localizada (1.15.0): {_needle1150}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.15.0): {_needle1150}")
+if "TextEditingController(text: '50')" in s or \
+        "TextEditingController(text: '30')" in s:
+    print("::error::Campo pre-preenchido restou (1.15.0).", flush=True)
+    raise SystemExit("Campo pré-preenchido restou (1.15.0).")
+if "'1.14.0'" not in s:
+    print("::error::Rótulo de versão não localizado (1.15.0).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.15.0).")
+s = s.replace("'1.14.0'", "'1.15.0'")
+_pubspec_1150 = Path("pubspec.yaml")
+_p1150 = _pubspec_1150.read_text()
+if "version: 1.14.0+37" not in _p1150:
+    print("::error::Versão do pubspec não localizada (1.15.0).", flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.15.0).")
+_pubspec_1150.write_text(
+    _p1150.replace("version: 1.14.0+37", "version: 1.15.0+38", 1))
+main.write_text(s)
+print("Versão 1.15.0: fontes menores e telas compactas, precificação "
+      "explicada com ajudante de matéria-prima e campos vazios com "
+      "marca d'água e exemplo tocável.")
