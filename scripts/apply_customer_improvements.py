@@ -12381,3 +12381,746 @@ main.write_text(s)
 print("Versão 1.9.3: mensagem de compra do dia sem data de vencimento "
       "(vencimento só no relatório e na cobrança; recibo por compra "
       "também sem a data).")
+
+
+# --- 1.10.0: vários itens no Novo fiado + nome da empresa sem duplicar.
+# Pedidos dele em 2026-12-31: (1) tirar o "Compra" pré-preenchido e
+# deixar colocar várias compras/itens com quantidade, somando, salvando
+# tudo junto com as informações; (2) na mensagem enviada o nome da
+# empresa vinha duas vezes (topo e assinatura no final) — tirar o do
+# final. Conferidas as outras mensagens: recibo por compra e recibo por
+# cliente também tinham nome no cabeçalho e assinatura no final, então
+# perdem a assinatura; cobrança só assina no final (uma vez, fica);
+# relatórios só têm o nome no topo (fica).
+# Dados: novo campo opcional 'items' no fiado. Fiado antigo sem o campo
+# carrega como antes; backup antigo restaura; backup novo guarda os
+# itens e um app antigo lendo esse backup ignora o campo extra.
+def _rep110(old, new, label):
+    global s
+    if old not in s:
+        raise SystemExit(f"Trecho não localizado (1.10.0): {label}")
+    s = s.replace(old, new, 1)
+
+
+# Modelo: item da compra e lista opcional de itens no fiado.
+_rep110(
+    "class Debt {\n"
+    "  Debt({required this.id, required this.customerId, required this.description,\n"
+    "    required this.amount, required this.due, this.paid = 0, this.purchaseDate,\n"
+    "    this.quantity, this.unitPrice});",
+    "/// Um item de uma compra fiada: descrição, quantidade e valor de\n"
+    "/// cada um. O subtotal é quantidade x valor, arredondado em centavos.\n"
+    "class DebtItem {\n"
+    "  DebtItem({required this.description, required this.quantity,\n"
+    "      required this.unitPrice});\n"
+    "  String description;\n"
+    "  double quantity;\n"
+    "  double unitPrice;\n"
+    "  double get subtotal => (quantity * unitPrice * 100).round() / 100;\n"
+    "  Map<String, dynamic> toJson() => {'description': description,\n"
+    "      'quantity': quantity, 'unitPrice': unitPrice};\n"
+    "  factory DebtItem.fromJson(Map<String, dynamic> j) => DebtItem(\n"
+    "      description: (j['description'] ?? 'Item').toString(),\n"
+    "      quantity: (j['quantity'] as num?)?.toDouble() ?? 0,\n"
+    "      unitPrice: (j['unitPrice'] as num?)?.toDouble() ?? 0);\n"
+    "}\n"
+    "\n"
+    "class Debt {\n"
+    "  Debt({required this.id, required this.customerId, required this.description,\n"
+    "    required this.amount, required this.due, this.paid = 0, this.purchaseDate,\n"
+    "    this.quantity, this.unitPrice, List<DebtItem>? items})\n"
+    "      : items = items ?? <DebtItem>[];",
+    "modelo de itens")
+_rep110(
+    "  double? quantity;\n  double? unitPrice;\n  final List<PaymentRecord> payments = [];",
+    "  double? quantity;\n  double? unitPrice;\n"
+    "  /// Itens da compra (1.10.0). Vazio nos fiados antigos, que só têm\n"
+    "  /// descrição/quantidade/valor de cada um nos campos acima.\n"
+    "  List<DebtItem> items;\n"
+    "  final List<PaymentRecord> payments = [];",
+    "campo items no fiado")
+_rep110(
+    "    'quantity': quantity, 'unitPrice': unitPrice,\n"
+    "    'payments': payments.map((p) => p.toJson()).toList()};",
+    "    'quantity': quantity, 'unitPrice': unitPrice,\n"
+    "    'items': items.map((i) => i.toJson()).toList(),\n"
+    "    'payments': payments.map((p) => p.toJson()).toList()};",
+    "items no toJson")
+_rep110(
+    "    quantity: (j['quantity'] as num?)?.toDouble(),\n"
+    "    unitPrice: (j['unitPrice'] as num?)?.toDouble())",
+    "    quantity: (j['quantity'] as num?)?.toDouble(),\n"
+    "    unitPrice: (j['unitPrice'] as num?)?.toDouble(),\n"
+    "    items: ((j['items'] as List?) ?? const [])\n"
+    "        .whereType<Map>()\n"
+    "        .map((x) => DebtItem.fromJson(Map<String, dynamic>.from(x)))\n"
+    "        .where((i) => i.quantity > 0 && i.unitPrice > 0)\n"
+    "        .toList())",
+    "items no fromJson")
+_rep110(
+    "  Debt addDebt(String customerId, String description, double amount, DateTime due,\n"
+    "      {DateTime? purchaseDate, double? quantity, double? unitPrice}) {\n"
+    "    final debt = Debt(id: DateTime.now().microsecondsSinceEpoch.toString(),\n"
+    "      customerId: customerId, description: description, amount: amount, due: due,\n"
+    "      purchaseDate: purchaseDate ?? DateTime.now(),\n"
+    "      quantity: quantity, unitPrice: unitPrice);",
+    "  Debt addDebt(String customerId, String description, double amount, DateTime due,\n"
+    "      {DateTime? purchaseDate, double? quantity, double? unitPrice,\n"
+    "      List<DebtItem>? items}) {\n"
+    "    final debt = Debt(id: DateTime.now().microsecondsSinceEpoch.toString(),\n"
+    "      customerId: customerId, description: description, amount: amount, due: due,\n"
+    "      purchaseDate: purchaseDate ?? DateTime.now(),\n"
+    "      quantity: quantity, unitPrice: unitPrice, items: items);",
+    "addDebt com itens")
+_rep110(
+    "  void updateDebt(Debt debt, {required String description, required double amount,\n"
+    "      required DateTime due, DateTime? purchaseDate,\n"
+    "      double? quantity, double? unitPrice}) {\n"
+    "    debt.description = description;\n"
+    "    debt.amount = amount < debt.paid ? debt.paid : amount;\n"
+    "    debt.due = due;\n"
+    "    debt.purchaseDate = purchaseDate;\n"
+    "    debt.quantity = quantity;\n"
+    "    debt.unitPrice = unitPrice;",
+    "  void updateDebt(Debt debt, {required String description, required double amount,\n"
+    "      required DateTime due, DateTime? purchaseDate,\n"
+    "      double? quantity, double? unitPrice, List<DebtItem>? items}) {\n"
+    "    debt.description = description;\n"
+    "    debt.amount = amount < debt.paid ? debt.paid : amount;\n"
+    "    debt.due = due;\n"
+    "    debt.purchaseDate = purchaseDate;\n"
+    "    debt.quantity = quantity;\n"
+    "    debt.unitPrice = unitPrice;\n"
+    "    if (items != null) debt.items = items;",
+    "updateDebt com itens")
+
+# Linhas de itens: um item por linha, com a conta completa. Quando o
+# valor mostrado é o saldo (compra parcialmente paga), a última linha
+# reconcilia com o saldo para o total bater com o relatório.
+_items110_start = s.index("/// Linhas de uma compra:")
+_items110_end = s.index("/// Compras agrupadas por dia:", _items110_start)
+s = s[:_items110_start] + '''/// Linhas de uma compra: um item por linha, com a conta
+/// "• 2 x sabonete (2 x R$ 14,00 = R$ 28,00)". Fiado antigo sem itens
+/// usa quantidade/valor de cada um; descrição antiga com itens
+/// separados por vírgula+espaço quebra em linhas, sem partir valores
+/// como "14,00". Se o valor exibido for o saldo (pagamento parcial),
+/// a linha final mostra esse saldo para reconciliar com o total.
+List<String> _debtItemLines(Debt d, double value,
+    {bool showBalance = true}) {
+  String itemLine(String desc, double qty, double unit, double subtotal) =>
+      '• ${_fmtQuantity(qty)} x $desc '
+      '(${_fmtQuantity(qty)} x ${money.format(unit)} = '
+      '${money.format(subtotal)})';
+  final lines = <String>[];
+  if (d.items.isNotEmpty) {
+    for (final item in d.items) {
+      final desc =
+          item.description.trim().isEmpty ? 'Item' : item.description.trim();
+      lines.add(itemLine(desc, item.quantity, item.unitPrice, item.subtotal));
+    }
+  } else if (d.quantity != null && d.unitPrice != null) {
+    final desc = d.description.trim().isEmpty ? 'Item' : d.description.trim();
+    lines.add(itemLine(desc, d.quantity!, d.unitPrice!, d.amount));
+  } else {
+    final items = d.description
+        .split(', ')
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList();
+    if (items.isEmpty) {
+      lines.add('• Item — ${money.format(value)}');
+      return lines;
+    }
+    if (items.length == 1) {
+      lines.add('• ${items.first} — ${money.format(value)}');
+      return lines;
+    }
+    lines.addAll(items.map((item) => '• $item'));
+    lines.add('Valor: ${money.format(value)}');
+    return lines;
+  }
+  if (showBalance && (value - d.amount).abs() > 0.005) {
+    lines.add('Saldo desta compra: ${money.format(value)}');
+  }
+  return lines;
+}
+
+''' + s[_items110_end:]
+
+# Cobrança de uma compra: lista os itens (nome da empresa só assina no
+# final, uma vez — fica como está).
+_rep110(
+    "    buffer.writeln('Referente a: ${debt.description}'\n"
+    "        '${debt.purchaseDate == null ? '' : ' (compra em ${dates.format(debt.purchaseDate!)})'}.');",
+    "    buffer.writeln('Referente a: ${debt.description}'\n"
+    "        '${debt.purchaseDate == null ? '' : ' (compra em ${dates.format(debt.purchaseDate!)})'}.');\n"
+    "    for (final line in _debtItemLines(debt, debt.amount, showBalance: false)) {\n"
+    "      buffer.writeln(line);\n"
+    "    }",
+    "itens na cobrança")
+
+# Mensagem de compra: itens um por linha e sem assinatura duplicada
+# (o nome fica só no topo).
+_sale110_start = s.index("String _saleText(")
+_sale110_end = s.index("\n}\n", _sale110_start)
+_sale110 = s[_sale110_start:_sale110_end]
+_sale110_old_items = """  if (debt.quantity != null && debt.unitPrice != null) {
+    final desc =
+        debt.description.trim().isEmpty ? 'Compra' : debt.description.trim();
+    buffer.writeln('• ${_fmtQuantity(debt.quantity!)} x $desc'
+        ' (${_fmtQuantity(debt.quantity!)} x '
+        '${money.format(debt.unitPrice!)} = ${money.format(debt.amount)})');
+  } else {
+    for (final line in _debtItemLines(debt, debt.amount)) {
+      buffer.writeln(line);
+    }
+  }"""
+if _sale110_old_items not in _sale110:
+    raise SystemExit("Itens da mensagem de compra não localizados (1.10.0).")
+_sale110 = _sale110.replace(
+    _sale110_old_items,
+    "  for (final line in _debtItemLines(debt, debt.amount)) {\n"
+    "    buffer.writeln(line);\n"
+    "  }",
+    1)
+_sale110_sign = ("  if (store.shopName.trim().isNotEmpty) {\n"
+                 "    buffer.writeln('— ${store.shopName.trim()}');\n"
+                 "  }\n")
+if _sale110_sign not in _sale110:
+    raise SystemExit("Assinatura da mensagem de compra não localizada (1.10.0).")
+_sale110 = _sale110.replace(_sale110_sign, "", 1)
+s = s[:_sale110_start] + _sale110 + s[_sale110_end:]
+
+# Recibo por compra: itens listados e sem assinatura duplicada (o nome
+# já vai no cabeçalho do recibo).
+_receipt110_start = s.index("String _receiptText(")
+_receipt110_end = s.index("\n}\n", _receipt110_start)
+_receipt110 = s[_receipt110_start:_receipt110_end]
+_receipt110_ref = ("        'em ${dates.format(date ?? DateTime.now())}, referente a: ${debt.description}.')")
+if _receipt110_ref not in _receipt110:
+    raise SystemExit("Referência do recibo não localizada (1.10.0).")
+_receipt110 = _receipt110.replace(
+    _receipt110_ref,
+    _receipt110_ref + "\n"
+    "    ..writeAll(_debtItemLines(debt, debt.amount, showBalance: false)\n"
+    "        .map((line) => '$line\\n'))",
+    1)
+if _sale110_sign not in _receipt110:
+    raise SystemExit("Assinatura do recibo não localizada (1.10.0).")
+_receipt110 = _receipt110.replace(_sale110_sign, "", 1)
+s = s[:_receipt110_start] + _receipt110 + s[_receipt110_end:]
+
+# Recibo por cliente: itens de cada compra e sem assinatura duplicada.
+_creceipt110_start = s.index("String _customerReceiptText(")
+_creceipt110_end = s.index("\n}\n", _creceipt110_start)
+_creceipt110 = s[_creceipt110_start:_creceipt110_end]
+_creceipt110_part = """    buffer.writeln('• ${part.debt.description}: ${money.format(part.applied)}'
+        '${part.debt.balance > 0 ? ' (saldo desta compra: ${money.format(part.debt.balance)})' : ' (quitada)'}');"""
+if _creceipt110_part not in _creceipt110:
+    raise SystemExit("Compra do recibo por cliente não localizada (1.10.0).")
+_creceipt110 = _creceipt110.replace(
+    _creceipt110_part,
+    _creceipt110_part + "\n"
+    "    for (final line\n"
+    "        in _debtItemLines(part.debt, part.debt.amount, showBalance: false)) {\n"
+    "      buffer.writeln('  $line');\n"
+    "    }",
+    1)
+if _sale110_sign not in _creceipt110:
+    raise SystemExit("Assinatura do recibo por cliente não localizada (1.10.0).")
+_creceipt110 = _creceipt110.replace(_sale110_sign, "", 1)
+s = s[:_creceipt110_start] + _creceipt110 + s[_creceipt110_end:]
+
+# Detalhe do cliente: itens da compra visíveis no card, um por linha.
+_rep110(
+    "                if (d.purchaseDate != null)\n"
+    "                  Text('Compra em ${dates.format(d.purchaseDate!)}',\n"
+    "                      style: const TextStyle(\n"
+    "                          color: Colors.black54, fontSize: 13)),",
+    "                if (d.purchaseDate != null)\n"
+    "                  Text('Compra em ${dates.format(d.purchaseDate!)}',\n"
+    "                      style: const TextStyle(\n"
+    "                          color: Colors.black54, fontSize: 13)),\n"
+    "                if (d.items.isNotEmpty)\n"
+    "                  ..._debtItemLines(d, d.amount, showBalance: false).map(\n"
+    "                      (line) => Text(line,\n"
+    "                          style: const TextStyle(\n"
+    "                              color: Colors.black54, fontSize: 13))),",
+    "itens no detalhe do cliente")
+
+# Diálogos Novo fiado e Editar fiado com vários itens. O campo de
+# produto começa vazio (sem o "Compra" pré-preenchido); descrição em
+# branco vira o rótulo neutro "Item" no registro e nas mensagens.
+# Quantidade começa vazia e é obrigatória em cada item; erro aparece
+# dentro do diálogo sem descartar itens já adicionados nem o digitado.
+_add110_start = s.index("\nFuture<void> _addDebt(")
+_add110_end = s.index("\nFuture<double?> _amountDialog", _add110_start)
+s = s[:_add110_start + 1] + r'''/// Rascunho de um item nos diálogos de fiado (Novo/Editar).
+class _DebtItemDraft {
+  _DebtItemDraft({String description = '', String quantity = '',
+      String unitPrice = ''})
+      : description = TextEditingController(text: description),
+        quantity = TextEditingController(text: quantity),
+        unitPrice = TextEditingController(text: unitPrice);
+  final TextEditingController description;
+  final TextEditingController quantity;
+  final TextEditingController unitPrice;
+
+  double? get qtyValue => _parseMoneyInput(quantity.text);
+  double? get unitValue => _parseMoneyInput(unitPrice.text);
+  double? get subtotal {
+    final qty = qtyValue;
+    final unit = unitValue;
+    if (qty == null || unit == null || qty <= 0 || unit <= 0) return null;
+    return (qty * unit * 100).round() / 100;
+  }
+
+  void dispose() {
+    description.dispose();
+    quantity.dispose();
+    unitPrice.dispose();
+  }
+}
+
+double _draftsTotal(List<_DebtItemDraft> drafts) =>
+    drafts.fold(0.0, (sum, d) => sum + (d.subtotal ?? 0));
+
+/// Erro do primeiro item inválido, ou null se todos estão completos.
+/// Não apaga nada do que foi digitado nem os itens já adicionados.
+String? _draftsError(List<_DebtItemDraft> drafts) {
+  if (drafts.isEmpty) return 'Adicione pelo menos um item.';
+  for (var i = 0; i < drafts.length; i++) {
+    final qty = drafts[i].qtyValue;
+    final unit = drafts[i].unitValue;
+    if (qty == null || qty <= 0) {
+      return 'Informe a quantidade do item ${i + 1}, por exemplo 2.';
+    }
+    if (unit == null || unit <= 0) {
+      return 'Informe o valor de cada um do item ${i + 1}, por exemplo 14,00.';
+    }
+  }
+  return null;
+}
+
+List<DebtItem> _draftsToItems(List<_DebtItemDraft> drafts) => [
+      for (final d in drafts)
+        DebtItem(
+          description: d.description.text.trim().isEmpty
+              ? 'Item'
+              : d.description.text.trim(),
+          quantity: d.qtyValue!,
+          unitPrice: d.unitValue!,
+        )
+    ];
+
+/// Lista de itens editável: um cartão por item, com a conta do item,
+/// botão de remover (quando há mais de um), botão para adicionar outro
+/// item e o total geral somando conforme digita/adiciona.
+Widget _debtItemsEditor({
+  required List<_DebtItemDraft> drafts,
+  required VoidCallback onChanged,
+  required VoidCallback onAdd,
+  required void Function(int index) onRemove,
+}) {
+  final total = _draftsTotal(drafts);
+  final complete = _draftsError(drafts) == null;
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    for (var i = 0; i < drafts.length; i++) ...[
+      Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _line),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+              child: Text('Item ${i + 1}',
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w800)),
+            ),
+            if (drafts.length > 1)
+              IconButton(
+                tooltip: 'Remover item ${i + 1}',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => onRemove(i),
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+              ),
+          ]),
+          TextField(
+            controller: drafts[i].description,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => onChanged(),
+            decoration: const InputDecoration(
+                labelText: 'Produto / descrição',
+                hintText: 'Ex.: sabonete'),
+          ),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: drafts[i].quantity,
+                onTap: () => drafts[i].quantity.selection = TextSelection(
+                    baseOffset: 0,
+                    extentOffset: drafts[i].quantity.text.length),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => onChanged(),
+                decoration: const InputDecoration(
+                    labelText: 'Quantidade', hintText: 'Ex.: 2'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: drafts[i].unitPrice,
+                onTap: () => drafts[i].unitPrice.selection = TextSelection(
+                    baseOffset: 0,
+                    extentOffset: drafts[i].unitPrice.text.length),
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                onChanged: (_) => onChanged(),
+                decoration: const InputDecoration(
+                    labelText: 'Valor de cada um (R\$)',
+                    hintText: 'Ex.: 14,00',
+                    prefixText: 'R\$ '),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 6),
+          Text(
+            drafts[i].subtotal == null
+                ? 'Informe a quantidade e o valor de cada um.'
+                : '${_fmtQuantity(drafts[i].qtyValue!)} x '
+                    '${money.format(drafts[i].unitValue!)} = '
+                    '${money.format(drafts[i].subtotal!)}',
+            style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: _brandDark),
+          ),
+        ]),
+      ),
+      const SizedBox(height: 10),
+    ],
+    Align(
+      alignment: Alignment.centerLeft,
+      child: OutlinedButton.icon(
+        onPressed: onAdd,
+        icon: const Icon(Icons.add),
+        label: const Text('Adicionar outro item'),
+      ),
+    ),
+    const SizedBox(height: 12),
+    Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: _brandLight,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFB9D8C2)),
+      ),
+      child: Row(children: [
+        const Icon(Icons.receipt_long_outlined, color: _brandDark),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            complete
+                ? 'Total da compra: ${money.format(total)}'
+                : 'Total da compra: complete os itens para somar'
+                    '${total > 0 ? ' (já somados: ${money.format(total)})' : ''}.',
+            style: const TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+                color: _brandDark),
+          ),
+        ),
+      ]),
+    ),
+  ]);
+}
+
+Future<void> _addDebt(BuildContext context, AppStore store, {String? initialCustomerId}) async {
+  if (store.customers.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Cadastre um cliente primeiro ou escolha um contato.')));
+  }
+  final drafts = <_DebtItemDraft>[_DebtItemDraft()];
+  String? customer = store.customers.any((c) => c.id == initialCustomerId)
+      ? initialCustomerId
+      : (store.customers.isEmpty ? null : store.customers.first.id);
+  final today = DateTime.now();
+  DateTime purchaseDate = DateTime(today.year, today.month, today.day);
+  DateTime due = DateTime.now().add(const Duration(days: 7));
+
+  Future<void> chooseDebtContact(BuildContext dialogContext, StateSetter setDialog) async {
+    try {
+      // Ver chooseContact: sem pedir READ_CONTACTS em runtime, o plugin
+      // consulta a agenda sem permissão e o Android mata o app.
+      final granted = await FlutterContacts.requestPermission(readonly: true);
+      if (!dialogContext.mounted) return;
+      if (!granted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Permissão de contatos negada. Para buscar na agenda, permita o acesso aos contatos ou cadastre o cliente manualmente.')));
+        return;
+      }
+      final Contact? selected = await FlutterContacts.openExternalPick();
+      if (!dialogContext.mounted || selected == null) return;
+      var contact = selected;
+      if (contact.phones.isEmpty) {
+        final full = await FlutterContacts.getContact(contact.id, withProperties: true);
+        if (!dialogContext.mounted) return;
+        if (full != null) contact = full;
+      }
+      if (contact.phones.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Esse contato não tem telefone cadastrado.')));
+        return;
+      }
+      String normalize(String value) => value.replaceAll(RegExp(r'[^0-9]'), '');
+      final phone = contact.phones.first.number;
+      final normalizedPhone = normalize(phone);
+      var existing = store.customers.where((c) =>
+        normalizedPhone.isNotEmpty && normalize(c.phone) == normalizedPhone).toList();
+      if (existing.isNotEmpty) {
+        setDialog(() => customer = existing.first.id);
+      } else {
+        store.addCustomer(contact.displayName, phone);
+        if (store.customers.isNotEmpty) setDialog(() => customer = store.customers.last.id);
+      }
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Não foi possível abrir os contatos: $error')));
+    }
+  }
+
+  String? formError;
+  final ok = await showDialog<bool>(context: context, builder: (ctx) => StatefulBuilder(builder: (ctx, set) {
+    return AlertDialog(
+    insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+    title: const Text('Novo fiado'),
+    content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Cliente', style: TextStyle(fontWeight: FontWeight.w600)),
+      const SizedBox(height: 6),
+      DropdownButtonFormField<String>(
+        value: customer,
+        isExpanded: true,
+        hint: const Text('Escolha um cliente'),
+        decoration: const InputDecoration(
+          helperText: 'Toque para escolher quem comprou fiado'),
+        items: store.customers.map((c) => DropdownMenuItem(value: c.id, child: Text(c.name, overflow: TextOverflow.ellipsis))).toList(),
+        onChanged: (v) { if (v != null) set(() { customer = v; formError = null; }); }),
+      Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+        onPressed: () => chooseDebtContact(ctx, set),
+        icon: const Icon(Icons.contacts_outlined),
+        label: const Text('Buscar nos contatos do celular'),
+      )),
+      _debtItemsEditor(
+        drafts: drafts,
+        onChanged: () => set(() => formError = null),
+        onAdd: () => set(() {
+          drafts.add(_DebtItemDraft());
+          formError = null;
+        }),
+        onRemove: (index) => set(() {
+          drafts.removeAt(index).dispose();
+          formError = null;
+        }),
+      ),
+      if (formError != null) Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Text(formError!, style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600))),
+      const SizedBox(height: 10),
+      Row(children: [const Text('Data da compra: '), TextButton(onPressed: () async {
+        final d = await showDatePicker(context: ctx, initialDate: purchaseDate,
+          firstDate: DateTime.now().subtract(const Duration(days: 3650)),
+          lastDate: DateTime.now());
+        if (d != null) set(() => purchaseDate = d);
+      }, child: Text(dates.format(purchaseDate)))]),
+      Row(children: [const Text('Vencimento: '), TextButton(onPressed: () async {
+        final d = await showDatePicker(context: ctx, initialDate: due,
+          firstDate: DateTime.now().subtract(const Duration(days: 365)),
+          lastDate: DateTime.now().add(const Duration(days: 3650)));
+        if (d != null) set(() => due = d);
+      }, child: Text(dates.format(due)))])
+    ])),
+    actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+      FilledButton(onPressed: () {
+        if (customer == null) {
+          set(() => formError = 'Escolha um cliente ou busque nos contatos do celular.');
+          return;
+        }
+        final error = _draftsError(drafts);
+        if (error != null) {
+          set(() => formError = error);
+          return;
+        }
+        Navigator.pop(ctx, true);
+      }, child: const Text('Salvar fiado'))]);
+  }));
+  if (ok == true && customer != null && _draftsError(drafts) == null) {
+    final items = _draftsToItems(drafts);
+    final value = items.fold(0.0, (sum, item) => sum + item.subtotal);
+    final summary = items.map((item) => item.description).join(', ');
+    final debt = store.addDebt(customer!, summary, value, due,
+        purchaseDate: purchaseDate,
+        quantity: items.length == 1 ? items.first.quantity : null,
+        unitPrice: items.length == 1 ? items.first.unitPrice : null,
+        items: items);
+    if (context.mounted) {
+      final matches = store.customers.where((c) => c.id == customer);
+      if (matches.isNotEmpty) {
+        await _showSaleMessageDialog(context, store, matches.first, debt);
+      }
+    }
+  }
+  for (final draft in drafts) {
+    draft.dispose();
+  }
+}
+''' + s[_add110_end:]
+
+_edit110_start = s.index("\nFuture<void> _editDebt(")
+_edit110_end = s.index("\nFuture<void> _editCustomer", _edit110_start)
+s = s[:_edit110_start + 1] + r'''Future<void> _editDebt(BuildContext context, AppStore store, Debt debt) async {
+  // Fiado com itens edita item por item; fiado antigo de um item só
+  // vira um item editável com os mesmos valores, sem perder nada.
+  final drafts = debt.items.isNotEmpty
+      ? [
+          for (final item in debt.items)
+            _DebtItemDraft(
+              description: item.description,
+              quantity: _fmtQuantity(item.quantity),
+              unitPrice:
+                  item.unitPrice.toStringAsFixed(2).replaceAll('.', ','),
+            )
+        ]
+      : [
+          _DebtItemDraft(
+            description: debt.description,
+            quantity: _fmtQuantity(debt.quantity ?? 1),
+            unitPrice: (debt.unitPrice ?? debt.amount)
+                .toStringAsFixed(2)
+                .replaceAll('.', ','),
+          )
+        ];
+  DateTime? purchaseDate = debt.purchaseDate;
+  DateTime due = debt.due;
+  String? error;
+
+  DateTime clampDate(DateTime d, DateTime first, DateTime last) =>
+      d.isBefore(first) ? first : (d.isAfter(last) ? last : d);
+
+  final ok = await showDialog<bool>(context: context, builder: (ctx) =>
+      StatefulBuilder(builder: (ctx, set) => AlertDialog(
+        title: const Text('Editar fiado'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          _debtItemsEditor(
+            drafts: drafts,
+            onChanged: () => set(() => error = null),
+            onAdd: () => set(() {
+              drafts.add(_DebtItemDraft());
+              error = null;
+            }),
+            onRemove: (index) => set(() {
+              drafts.removeAt(index).dispose();
+              error = null;
+            }),
+          ),
+          if (debt.paid > 0) ...[
+            const SizedBox(height: 6),
+            Align(alignment: Alignment.centerLeft, child: Text(
+              'Já pago neste fiado: ${money.format(debt.paid)}. '
+              'O total não pode ficar menor que isso.',
+              style: const TextStyle(color: Colors.black54, fontSize: 12))),
+          ],
+          const SizedBox(height: 10),
+          Row(children: [const Text('Data da compra: '), TextButton(onPressed: () async {
+            final first = DateTime.now().subtract(const Duration(days: 3650));
+            final last = DateTime.now();
+            final d = await showDatePicker(context: ctx,
+                initialDate: clampDate(purchaseDate ?? last, first, last),
+                firstDate: first, lastDate: last);
+            if (d != null) set(() => purchaseDate = d);
+          }, child: Text(purchaseDate == null ? 'Não informada' : dates.format(purchaseDate!)))]),
+          Row(children: [const Text('Vencimento: '), TextButton(onPressed: () async {
+            final first = DateTime.now().subtract(const Duration(days: 3650));
+            final last = DateTime.now().add(const Duration(days: 3650));
+            final d = await showDatePicker(context: ctx,
+                initialDate: clampDate(due, first, last),
+                firstDate: first, lastDate: last);
+            if (d != null) set(() => due = d);
+          }, child: Text(dates.format(due)))]),
+          if (error != null) ...[
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerLeft, child: Text(error!,
+                style: const TextStyle(color: Colors.red, fontSize: 13))),
+          ],
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar')),
+          FilledButton(onPressed: () {
+            final draftsError = _draftsError(drafts);
+            final value = _draftsTotal(drafts);
+            if (draftsError != null) {
+              set(() => error = draftsError);
+            } else if (value < debt.paid - 0.005) {
+              set(() => error = 'Já foram pagos ${money.format(debt.paid)} neste fiado, '
+                  'então o total não pode ser menor que isso.');
+            } else {
+              Navigator.pop(ctx, true);
+            }
+          }, child: const Text('Salvar alterações')),
+        ],
+      )));
+  if (ok == true && _draftsError(drafts) == null) {
+    final items = _draftsToItems(drafts);
+    final value = items.fold(0.0, (sum, item) => sum + item.subtotal);
+    if (value > 0) {
+      store.updateDebt(debt,
+          description: items.map((item) => item.description).join(', '),
+          amount: value, due: due, purchaseDate: purchaseDate,
+          quantity: items.length == 1 ? items.first.quantity : null,
+          unitPrice: items.length == 1 ? items.first.unitPrice : null,
+          items: items);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Fiado atualizado. Total: ${money.format(debt.amount)}.')));
+      }
+    }
+  }
+  for (final draft in drafts) {
+    draft.dispose();
+  }
+}
+''' + s[_edit110_end:]
+
+# Conferências finais e versão 1.10.0 sincronizada.
+for _needle110 in ("Adicionar outro item", "Total da compra",
+                   "class DebtItem", "'items': items.map",
+                   "Compra registrada", "Mensagem da última compra",
+                   "com vencimento em", "Relatório de cobrança",
+                   "grátis até 50 clientes"):
+    if _needle110 not in s:
+        raise SystemExit(f"Melhoria não localizada (1.10.0): {_needle110}")
+if "TextEditingController(text: 'Compra')" in s:
+    raise SystemExit("Campo de produto ainda vem preenchido (1.10.0).")
+for _fn110 in ("String _saleText(", "String _receiptText(",
+               "String _customerReceiptText("):
+    _start110 = s.index(_fn110)
+    _segment110 = s[_start110:s.index("\n}\n", _start110)]
+    if _segment110.count("store.shopName") > 2:
+        raise SystemExit(f"Nome da empresa duplicado em {_fn110} (1.10.0).")
+if "'1.9.3'" not in s:
+    raise SystemExit("Rótulo de versão não localizado (1.10.0).")
+s = s.replace("'1.9.3'", "'1.10.0'")
+_pubspec_110 = Path("pubspec.yaml")
+_p110 = _pubspec_110.read_text()
+if "version: 1.9.3+31" not in _p110:
+    raise SystemExit("Versão do pubspec não localizada (1.10.0).")
+_pubspec_110.write_text(_p110.replace("version: 1.9.3+31", "version: 1.10.0+32", 1))
+
+main.write_text(s)
+print("Versão 1.10.0: vários itens no Novo fiado somando e salvando "
+      "tudo junto, campo de produto vazio e nome da empresa uma vez "
+      "só nas mensagens (sem assinatura duplicada).")
