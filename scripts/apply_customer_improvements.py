@@ -14514,3 +14514,139 @@ print("Versão 1.12.0: filtro de período no relatório de vendas "
       "(Hoje, Semana, Mês, Todo o período e Personalizado com data "
       "inicial e final), relatório acumulado com quantidade, quebra "
       "por forma de pagamento e dias agrupados reconciliando.")
+
+# --- 1.13.0: precificação em aba própria (Preço, depois de Produtos) ---
+def _rep1130(old, new, label):
+    global s
+    if old not in s:
+        print(f"::error::Trecho nao localizado (1.13.0): {label}", flush=True)
+        raise SystemExit(f"Trecho não localizado (1.13.0): {label}")
+    s = s.replace(old, new, 1)
+
+# ToolsPage passa a servir a aba Preço (só a calculadora) e a Gestão
+# (com atalho para a aba Preço), sem duplicar a precificação.
+_rep1130(
+    """class ToolsPage extends StatefulWidget {
+  const ToolsPage({super.key, required this.store});
+  final AppStore store;""",
+    """class ToolsPage extends StatefulWidget {
+  const ToolsPage(
+      {super.key,
+      required this.store,
+      this.pricingOnly = false,
+      this.onOpenPricing});
+  final AppStore store;
+  final bool pricingOnly;
+  final VoidCallback? onOpenPricing;""",
+    "ToolsPage com modo precificação")
+
+_rep1130(
+    """  Widget build(BuildContext context) {
+    final store = widget.store;
+    return ListView(padding: const EdgeInsets.all(16), children: [""",
+    """  Widget build(BuildContext context) {
+    final store = widget.store;
+    if (widget.pricingOnly) {
+      return ListView(padding: const EdgeInsets.all(16), children: [
+        _pricingSection(),
+        const SizedBox(height: 24),
+      ]);
+    }
+    return ListView(padding: const EdgeInsets.all(16), children: [""",
+    "aba Preço só com a calculadora")
+
+_rep1130(
+    """      OutlinedButton.icon(
+        onPressed: () => _showSiteMenu(context),
+        icon: const Icon(Icons.language),
+        label: const Text('Site e ajuda'),
+      ),
+      _pricingSection(),
+    ]);""",
+    """      OutlinedButton.icon(
+        onPressed: () => _showSiteMenu(context),
+        icon: const Icon(Icons.language),
+        label: const Text('Site e ajuda'),
+      ),
+      _sectionTitle('Precificação'),
+      const Text('A calculadora de preço agora tem aba própria: '
+          'toque em Preço na barra de baixo, depois de Produtos.'),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        onPressed: widget.onOpenPricing,
+        icon: const Icon(Icons.sell_outlined),
+        label: const Text('Abrir precificação'),
+      ),
+    ]);""",
+    "atalho de precificação na Gestão")
+
+# Nova página na lista, entre Produtos e Gestão.
+_rep1130(
+    """        ProductsPage(store: widget.store),
+        ToolsPage(store: widget.store),""",
+    """        ProductsPage(store: widget.store),
+        ToolsPage(store: widget.store, pricingOnly: true),
+        ToolsPage(
+            store: widget.store,
+            onOpenPricing: () => setState(() => index = 4)),""",
+    "página Preço entre Produtos e Gestão")
+
+# Nova aba na barra inferior, depois de Produtos.
+_rep1130(
+    """            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),
+            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),""",
+    """            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),
+            NavigationDestination(icon: Icon(Icons.sell_outlined), selectedIcon: Icon(Icons.sell), label: 'Preço'),
+            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),""",
+    "aba Preço na barra inferior")
+
+# Seis abas: rótulo um pouco menor para nenhum cortar em tela estreita.
+_rep1130(
+    "        bottomNavigationBar: NavigationBar(selectedIndex: index,",
+    "        bottomNavigationBar: NavigationBar(labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600)), selectedIndex: index,",
+    "rótulo menor na barra de seis abas")
+
+# Avatar do estabelecimento abre a Gestão (agora índice 5).
+_rep1130(
+    """              tooltip: 'Meu estabelecimento',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => index = 3),""",
+    """              tooltip: 'Meu estabelecimento',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() => index = 5),""",
+    "avatar abre a Gestão")
+
+# Atalhos da Início para a Gestão (Configurações e aviso de backup).
+if s.count("onNavigate(4)") != 3:
+    print("::error::Atalhos para a Gestao nao localizados (1.13.0).",
+          flush=True)
+    raise SystemExit("Atalhos para a Gestão não localizados (1.13.0).")
+s = s.replace("onNavigate(4)", "onNavigate(5)")
+
+for _needle1130 in ("label: 'Preço'", "Precificação inteligente",
+                    "Abrir precificação", "pricingOnly: true",
+                    "onNavigate(5)", "index = 5"):
+    if _needle1130 not in s:
+        print(f"::error::Correcao nao localizada (1.13.0): {_needle1130}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.13.0): {_needle1130}")
+if s.count("_pricingSection(),") != 1:
+    print("::error::Calculadora duplicada ou ausente (1.13.0).", flush=True)
+    raise SystemExit("Calculadora duplicada ou ausente (1.13.0).")
+if "'1.12.0'" not in s:
+    print("::error::Rótulo de versão não localizado (1.13.0).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.13.0).")
+s = s.replace("'1.12.0'", "'1.13.0'")
+_pubspec_1130 = Path("pubspec.yaml")
+_p1130 = _pubspec_1130.read_text()
+if "version: 1.12.0+35" not in _p1130:
+    print("::error::Versão do pubspec não localizada (1.13.0).",
+          flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.13.0).")
+_pubspec_1130.write_text(
+    _p1130.replace("version: 1.12.0+35", "version: 1.13.0+36", 1))
+
+main.write_text(s)
+print("Versão 1.13.0: precificação em aba própria Preço, depois de "
+      "Produtos (Início, Vendas, Clientes, Produtos, Preço, Gestão), "
+      "calculadora completa sem duplicar e atalho na Gestão.")
