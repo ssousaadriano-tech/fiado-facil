@@ -13217,10 +13217,6 @@ _rep111(
     "if (!allowEmpty && !allow && isEmpty && current != null && current != '[]') {",
     "trava anti-apagar por lista (condição)")
 _rep111(
-    "if (allowEmpty) await p.setString('${key}_prev', json);",
-    "if (allowEmpty || allow) await p.setString('${key}_prev', json);",
-    "trava anti-apagar por lista (cópia anterior)")
-_rep111(
     "      await writeList('sales', salesJson, salesEmpty);",
     "      await writeList('sales', salesJson, salesEmpty);\n"
     "      await writeList('products', productsJson, productsEmpty,\n"
