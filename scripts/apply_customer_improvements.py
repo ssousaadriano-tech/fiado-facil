@@ -13143,6 +13143,7 @@ print("Versão 1.10.0: vários itens no Novo fiado somando e salvando "
 def _rep111(old, new, label):
     global s
     if old not in s:
+        print(f"::error::Trecho nao localizado (1.11.0): {label}", flush=True)
         raise SystemExit(f"Trecho não localizado (1.11.0): {label}")
     s = s.replace(old, new, 1)
 
@@ -13389,6 +13390,7 @@ _rep111(
 # Gestão andou de 3 para 4: atalho Configurações e aviso de backup.
 _nav111_count = s.count("onNavigate(3)")
 if _nav111_count == 0:
+    print("::error::Atalhos para a Gestão não localizados (1.11.0).", flush=True)
     raise SystemExit("Atalhos para a Gestão não localizados (1.11.0).")
 s = s.replace("onNavigate(3)", "onNavigate(4)")
 
@@ -13799,17 +13801,22 @@ for _needle111 in ("label: 'Produtos'", "Novo produto", "Escolher produto",
                    "Adicionar outro item", "Total da compra",
                    "grátis até 50 clientes"):
     if _needle111 not in s:
+        print(f"::error::Melhoria nao localizada (1.11.0): {_needle111}", flush=True)
         raise SystemExit(f"Melhoria não localizada (1.11.0): {_needle111}")
 if "onNavigate(3)" in s:
+    print("::error::Atalho ainda aponta para a aba antiga (1.11.0).", flush=True)
     raise SystemExit("Atalho ainda aponta para a aba antiga (1.11.0).")
 if s.count("label: 'Produtos'") != 1:
+    print("::error::Aba Produtos duplicada ou ausente (1.11.0).", flush=True)
     raise SystemExit("Aba Produtos duplicada ou ausente (1.11.0).")
 if "'1.10.0'" not in s:
+    print("::error::Rótulo de versão não localizado (1.11.0).", flush=True)
     raise SystemExit("Rótulo de versão não localizado (1.11.0).")
 s = s.replace("'1.10.0'", "'1.11.0'")
 _pubspec_1110 = Path("pubspec.yaml")
 _p1110 = _pubspec_1110.read_text()
 if "version: 1.10.0+32" not in _p1110:
+    print("::error::Versão do pubspec não localizada (1.11.0).", flush=True)
     raise SystemExit("Versão do pubspec não localizada (1.11.0).")
 _pubspec_1110.write_text(
     _p1110.replace("version: 1.10.0+32", "version: 1.11.0+33", 1))
