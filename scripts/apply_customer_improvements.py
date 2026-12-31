@@ -14141,3 +14141,376 @@ print("Versão 1.11.1: seletor de produtos corrigido no Novo/Editar "
       "fiado (botão rotulado, fecha o teclado, relê a lista cadastrada "
       "e abre folha grande com produto e valor) e título do item sem "
       "sobreposição.")
+
+
+# --- 1.12.0: filtro de período no relatório de vendas.
+# Relato dele em 2026-12-31 com print da aba Vendas: o relatório
+# trazia só o dia, não o acumulado de todo o período; a pessoa tem
+# que filtrar qual período, dia, mês ou todo o período quer ver.
+# O filtro Dia/Semana/Mês já existia na tela, mas sem Todo o período
+# nem Personalizado e sem ficar claro que o relatório segue o filtro.
+# Agora: botões Hoje, Semana, Mês, Todo o período e Personalizado
+# (data inicial e final), relatório acumulado do período escolhido
+# com quantidade de vendas, quebra por forma de pagamento e lista
+# agrupada por dia reconciliando com o total. Vendas de hoje no topo
+# continuam como estavam. Sem mudança de dados/formato.
+_sales_start1120 = s.index("class _SalesPageState")
+_sales1120 = s[_sales_start1120:]
+
+
+def _rep1120(old, new, label):
+    global _sales1120
+    if old not in _sales1120:
+        print(f"::error::Trecho nao localizado (1.12.0): {label}",
+              flush=True)
+        raise SystemExit(f"Trecho não localizado (1.12.0): {label}")
+    _sales1120 = _sales1120.replace(old, new, 1)
+
+
+_rep1120(
+    "  String _period = 'dia';\n"
+    "  DateTime _anchor = _dateOnly(DateTime.now());",
+    "  String _period = 'dia';\n"
+    "  DateTime _anchor = _dateOnly(DateTime.now());\n"
+    "  DateTime _customStart =\n"
+    "      DateTime(DateTime.now().year, DateTime.now().month, 1);\n"
+    "  DateTime _customEnd = _dateOnly(DateTime.now());\n"
+    "  String? _customError;",
+    "campos do período personalizado")
+
+_rep1120(
+    """      case 'mes':
+        return (
+          start: DateTime(a.year, a.month, 1),
+          end: DateTime(a.year, a.month + 1, 1),
+        );
+      default:""",
+    """      case 'mes':
+        return (
+          start: DateTime(a.year, a.month, 1),
+          end: DateTime(a.year, a.month + 1, 1),
+        );
+      case 'tudo':
+        return (start: DateTime(2000), end: DateTime(2100));
+      case 'personalizado':
+        final start = _dateOnly(_customStart);
+        final end = _dateOnly(_customEnd);
+        // Intervalo inválido não soma nada; o erro fica visível na
+        // tela e o relatório não abre até corrigir as datas.
+        if (end.isBefore(start)) return (start: start, end: start);
+        return (start: start, end: end.add(const Duration(days: 1)));
+      default:""",
+    "intervalos todo o período e personalizado")
+
+_rep1120(
+    """  String get _periodLabel {
+    final range = _range;
+    switch (_period) {
+      case 'semana':
+        final sunday = range.end.subtract(const Duration(days: 1));
+        return '${dates.format(range.start)} a ${dates.format(sunday)}';
+      case 'mes':
+        final month = _monthNames[range.start.month - 1];
+        return '${month[0].toUpperCase()}${month.substring(1)} de ${range.start.year}';
+      default:
+        return _saleDayLabel(range.start);
+    }
+  }""",
+    """  String get _periodLabel {
+    final range = _range;
+    switch (_period) {
+      case 'semana':
+        final sunday = range.end.subtract(const Duration(days: 1));
+        return 'Semana • ${dates.format(range.start)} a '
+            '${dates.format(sunday)}';
+      case 'mes':
+        final month = _monthNames[range.start.month - 1];
+        return 'Mês • $month/${range.start.year}';
+      case 'tudo':
+        return 'Todo o período';
+      case 'personalizado':
+        return '${dates.format(_dateOnly(_customStart))} a '
+            '${dates.format(_dateOnly(_customEnd))}';
+      default:
+        return _saleDayLabel(range.start);
+    }
+  }""",
+    "rótulo do período por extenso")
+
+_rep1120(
+    """  bool get _isCurrentPeriod {
+    final today = _dateOnly(DateTime.now());""",
+    """  bool get _isCurrentPeriod {
+    if (_period == 'tudo' || _period == 'personalizado') return true;
+    final today = _dateOnly(DateTime.now());""",
+    "sem voltar para hoje no todo/personalizado")
+
+_rep1120(
+    """  void _move(int direction) {
+    setState(() {""",
+    """  void _move(int direction) {
+    if (_period == 'tudo' || _period == 'personalizado') return;
+    setState(() {""",
+    "navegação só em dia, semana e mês")
+
+# Relatório acumulado: quantidade de vendas logo após o período;
+# quebra por forma, dias agrupados e total já existiam e reconciliam.
+_rep1120(
+    """      ..writeln('Período: $_periodLabel')
+      ..writeln('------------------------------');""",
+    """      ..writeln('Período: $_periodLabel')
+      ..writeln(sales.length == 1
+          ? 'Quantidade de vendas: 1 venda'
+          : 'Quantidade de vendas: ${sales.length} vendas')
+      ..writeln('------------------------------');""",
+    "quantidade de vendas no relatório")
+
+# Botão Relatório não abre com personalizado inválido; o erro fica
+# visível na tela, mantendo as datas escolhidas.
+_rep1120(
+    """                child: OutlinedButton.icon(
+                  onPressed: () => _shareTextDialog(context,
+                      'Relatório de vendas', _reportText(periodSales, byDay)),""",
+    """                child: OutlinedButton.icon(
+                  onPressed: () {
+                    if (_period == 'personalizado' &&
+                        _dateOnly(_customEnd)
+                            .isBefore(_dateOnly(_customStart))) {
+                      setState(() => _customError =
+                          'A data final não pode ser menor que a data '
+                          'inicial. Corrija as datas do período '
+                          'personalizado.');
+                      return;
+                    }
+                    _shareTextDialog(context, 'Relatório de vendas',
+                        _reportText(periodSales, byDay));
+                  },""",
+    "relatório bloqueado com datas inválidas")
+
+# Filtro visível e completo no lugar do segmentado Dia/Semana/Mês.
+_old_filter1120 = """            const SizedBox(height: 18),
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'dia', label: Text('Dia')),
+                ButtonSegment(value: 'semana', label: Text('Semana')),
+                ButtonSegment(value: 'mes', label: Text('Mês')),
+              ],
+              selected: {_period},
+              onSelectionChanged: (selected) =>
+                  setState(() => _period = selected.first),
+            ),
+            const SizedBox(height: 6),
+            Row(children: [
+              IconButton(
+                tooltip: 'Período anterior',
+                icon: const Icon(Icons.chevron_left),
+                onPressed: () => _move(-1),
+              ),
+              Expanded(
+                child: Text(_periodLabel,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.bold)),
+              ),
+              IconButton(
+                tooltip: 'Próximo período',
+                icon: const Icon(Icons.chevron_right),
+                onPressed: () => _move(1),
+              ),
+            ]),
+            if (!_isCurrentPeriod)
+              Align(
+                child: TextButton(
+                  onPressed: () =>
+                      setState(() => _anchor = _dateOnly(DateTime.now())),
+                  child: const Text('Voltar para hoje'),
+                ),
+              ),"""
+_new_filter1120 = """            const SizedBox(height: 18),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: Text('Período do relatório',
+                  style: TextStyle(
+                      fontSize: 14.5, fontWeight: FontWeight.w800)),
+            ),
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final option in const [
+                  ('dia', 'Hoje'),
+                  ('semana', 'Semana'),
+                  ('mes', 'Mês'),
+                  ('tudo', 'Todo o período'),
+                  ('personalizado', 'Personalizado'),
+                ])
+                  ChoiceChip(
+                    label: Text(option.$2),
+                    selected: _period == option.$1,
+                    onSelected: (_) => setState(() {
+                      _period = option.$1;
+                      if (option.$1 == 'dia') {
+                        _anchor = _dateOnly(DateTime.now());
+                      }
+                    }),
+                  ),
+              ]),
+            ),
+            if (_period == 'personalizado') ...[
+              const SizedBox(height: 10),
+              Row(children: [
+                const Text('De '),
+                OutlinedButton(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _customStart,
+                      firstDate:
+                          DateTime.now().subtract(const Duration(days: 3650)),
+                      lastDate:
+                          DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked == null) return;
+                    setState(() {
+                      _customStart = _dateOnly(picked);
+                      _customError =
+                          _dateOnly(_customEnd).isBefore(_customStart)
+                              ? 'A data final não pode ser menor que a '
+                                  'data inicial. Corrija as datas do '
+                                  'período personalizado.'
+                              : null;
+                    });
+                  },
+                  child: Text(dates.format(_customStart)),
+                ),
+                const Text(' até '),
+                OutlinedButton(
+                  onPressed: () async {
+                    final picked = await showDatePicker(
+                      context: context,
+                      initialDate: _customEnd,
+                      firstDate:
+                          DateTime.now().subtract(const Duration(days: 3650)),
+                      lastDate:
+                          DateTime.now().add(const Duration(days: 365)),
+                    );
+                    if (picked == null) return;
+                    setState(() {
+                      _customEnd = _dateOnly(picked);
+                      _customError =
+                          _customEnd.isBefore(_dateOnly(_customStart))
+                              ? 'A data final não pode ser menor que a '
+                                  'data inicial. Corrija as datas do '
+                                  'período personalizado.'
+                              : null;
+                    });
+                  },
+                  child: Text(dates.format(_customEnd)),
+                ),
+              ]),
+              if (_customError != null) ...[
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(_customError!,
+                      style:
+                          const TextStyle(color: Colors.red, fontSize: 13)),
+                ),
+              ],
+            ],
+            const SizedBox(height: 6),
+            if (_period == 'dia' ||
+                _period == 'semana' ||
+                _period == 'mes') ...[
+              Row(children: [
+                IconButton(
+                  tooltip: 'Período anterior',
+                  icon: const Icon(Icons.chevron_left),
+                  onPressed: () => _move(-1),
+                ),
+                Expanded(
+                  child: Text(_periodLabel,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 14.5, fontWeight: FontWeight.bold)),
+                ),
+                IconButton(
+                  tooltip: 'Próximo período',
+                  icon: const Icon(Icons.chevron_right),
+                  onPressed: () => _move(1),
+                ),
+              ]),
+              if (!_isCurrentPeriod)
+                Align(
+                  child: TextButton(
+                    onPressed: () =>
+                        setState(() => _anchor = _dateOnly(DateTime.now())),
+                    child: const Text('Voltar para hoje'),
+                  ),
+                ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(_periodLabel,
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 14.5, fontWeight: FontWeight.bold)),
+              ),"""
+_rep1120(_old_filter1120, _new_filter1120, "filtro de período visível")
+
+# Card do total mostra também a quantidade de vendas do período.
+_rep1120(
+    """                  const Expanded(
+                    child: Text('Total do período',
+                        style: TextStyle(fontSize: 14.5)),
+                  ),""",
+    """                  Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Total do período',
+                              style: TextStyle(fontSize: 14.5)),
+                          Text(
+                              periodSales.length == 1
+                                  ? '1 venda no período'
+                                  : '${periodSales.length} vendas no período',
+                              style: const TextStyle(
+                                  fontSize: 12, color: _muted)),
+                        ]),
+                  ),""",
+    "quantidade no card do total")
+
+s = s[:_sales_start1120] + _sales1120
+
+for _needle1120 in ("Todo o período", "Personalizado",
+                    "Período do relatório", "Quantidade de vendas",
+                    "A data final não pode ser menor",
+                    "Escolher produto da lista", "grátis até 50 clientes"):
+    if _needle1120 not in s:
+        print(f"::error::Correcao nao localizada (1.12.0): {_needle1120}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.12.0): {_needle1120}")
+if "'1.11.1'" not in s:
+    print("::error::Rótulo de versão não localizado (1.12.0).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.12.0).")
+s = s.replace("'1.11.1'", "'1.12.0'")
+_pubspec_1120 = Path("pubspec.yaml")
+_p1120 = _pubspec_1120.read_text()
+if "version: 1.11.1+34" not in _p1120:
+    print("::error::Versão do pubspec não localizada (1.12.0).",
+          flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.12.0).")
+_pubspec_1120.write_text(
+    _p1120.replace("version: 1.11.1+34", "version: 1.12.0+35", 1))
+
+main.write_text(s)
+print("Versão 1.12.0: filtro de período no relatório de vendas "
+      "(Hoje, Semana, Mês, Todo o período e Personalizado com data "
+      "inicial e final), relatório acumulado com quantidade, quebra "
+      "por forma de pagamento e dias agrupados reconciliando.")
