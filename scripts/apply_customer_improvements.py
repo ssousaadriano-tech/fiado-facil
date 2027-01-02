@@ -18032,3 +18032,457 @@ main.write_text(s)
 print("Versão 1.16.3: card Logo da empresa no topo da Gestão e atalho "
       "na aba Orçamentos, com Escolher foto/logo, Trocar logo e "
       "Remover logo.")
+
+
+# --- 1.16.4: PDF do orçamento no modelo que o Adriano enviou ---
+# Referência de estrutura/layout (modelo_orcamento_cleanup.pdf, "Apenas
+# modelo para ter uma ideia"), sem copiar marca/logo/nome do modelo:
+# cabeçalho com logo da empresa e título ORÇAMENTO, nº e data; DADOS DO
+# CLIENTE (cliente, telefone, endereço, cidade); ITENS DO ORÇAMENTO em
+# tabela Item | Descrição | Qtd. | Valor unit. | Total; Subtotal,
+# Desconto e VALOR TOTAL em destaque; CONDIÇÕES DO ORÇAMENTO (forma de
+# pagamento, Pix, validade, prazo de entrega, frete); OBSERVAÇÕES;
+# fechamento "Agradecemos pela preferência!". Campos novos opcionais
+# endereço/cidade/frete, backward compatible com dados e backup antigos.
+s = main.read_text()
+
+def _rep164(old, new, label):
+    global s
+    if old not in s:
+        print(f"::error::Trecho não localizado (1.16.4): {label}", flush=True)
+        raise SystemExit(f"Trecho não localizado (1.16.4): {label}")
+    s = s.replace(old, new, 1)
+
+# Quote: endereço, cidade e frete opcionais
+_rep164("    this.phone = '',\n    required this.items,",
+        "    this.phone = '',\n    this.address = '',\n    this.city = '',\n"
+        "    this.freightText = '',\n    required this.items,",
+        "quote campos novos construtor")
+_rep164("  String phone;\n  List<DebtItem> items;",
+        "  String phone;\n  String address;\n  String city;\n"
+        "  String freightText;\n  List<DebtItem> items;",
+        "quote campos novos")
+_rep164("        'phone': phone,\n        'items':",
+        "        'phone': phone,\n        'address': address,\n"
+        "        'city': city,\n        'freightText': freightText,\n"
+        "        'items':",
+        "quote toJson")
+_rep164("        phone: (j['phone'] ?? '').toString(),",
+        "        phone: (j['phone'] ?? '').toString(),\n"
+        "        address: (j['address'] ?? '').toString(),\n"
+        "        city: (j['city'] ?? '').toString(),\n"
+        "        freightText: (j['freightText'] ?? '').toString(),",
+        "quote fromJson")
+
+# Texto do WhatsApp coerente, sem poluir: endereço/cidade e frete só
+# quando preenchidos, fechamento do modelo.
+_rep164("""    ..writeln('Validade: ${dates.format(quote.validUntil)}')
+    ..writeln('');""",
+        """    ..writeln('Validade: ${dates.format(quote.validUntil)}');
+  final addressLine = [
+    quote.address.trim(),
+    quote.city.trim(),
+  ].where((part) => part.isNotEmpty).join(' - ');
+  if (addressLine.isNotEmpty) {
+    buffer.writeln('Endereço: $addressLine');
+  }
+  buffer.writeln('');""",
+        "texto endereço/cidade")
+_rep164("""  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }""",
+        """  if (quote.freightText.trim().isNotEmpty) {
+    buffer.writeln('Frete: ${quote.freightText.trim()}');
+  }
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }""",
+        "texto frete")
+_rep164("  buffer.writeln('Qualquer dúvida, é só chamar. Obrigado!');",
+        "  buffer.writeln('Agradecemos pela preferência!');",
+        "texto fechamento")
+
+# Formulário: campos opcionais endereço, cidade e frete
+_rep164("  late final TextEditingController phone;",
+        "  late final TextEditingController phone;\n"
+        "  late final TextEditingController address;\n"
+        "  late final TextEditingController city;\n"
+        "  late final TextEditingController freight;",
+        "form controllers")
+_rep164("    phone = TextEditingController(text: q?.phone ?? '');",
+        "    phone = TextEditingController(text: q?.phone ?? '');\n"
+        "    address = TextEditingController(text: q?.address ?? '');\n"
+        "    city = TextEditingController(text: q?.city ?? '');\n"
+        "    freight = TextEditingController(text: q?.freightText ?? '');",
+        "form init")
+_rep164("    customerName.dispose();\n    phone.dispose();",
+        "    customerName.dispose();\n    phone.dispose();\n"
+        "    address.dispose();\n    city.dispose();\n    freight.dispose();",
+        "form dispose")
+_rep164("        phone: phone.text.trim(),\n        items: items,",
+        "        phone: phone.text.trim(),\n"
+        "        address: address.text.trim(),\n"
+        "        city: city.text.trim(),\n"
+        "        freightText: freight.text.trim(),\n"
+        "        items: items,",
+        "form salvar novo")
+_rep164("        ..phone = phone.text.trim()\n        ..items = items",
+        "        ..phone = phone.text.trim()\n"
+        "        ..address = address.text.trim()\n"
+        "        ..city = city.text.trim()\n"
+        "        ..freightText = freight.text.trim()\n"
+        "        ..items = items",
+        "form salvar edição")
+_rep164("""          const SizedBox(height: 16),
+          const Text('Itens / serviços',""",
+        """          const SizedBox(height: 10),
+          TextField(
+            controller: address,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Endereço do cliente (opcional)',
+              hintText: 'Ex.: Rua das Flores, 123',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: city,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+              labelText: 'Cidade (opcional)',
+              hintText: 'Ex.: Curitiba - PR',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Itens / serviços',""",
+        "form endereço/cidade")
+_rep164("""          const SizedBox(height: 10),
+          TextField(
+            controller: notes,""",
+        """          const SizedBox(height: 10),
+          TextField(
+            controller: freight,
+            decoration: const InputDecoration(
+              labelText: 'Frete (opcional)',
+              hintText: 'Ex.: grátis, ou R\\$ 30,00 por conta do cliente',
+              helperText: 'Aparece nas condições do orçamento, sem somar no total',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: notes,""",
+        "form frete")
+
+# PDF novo, na estrutura do modelo
+_pdf164 = r'''/// PDF profissional A4 do orçamento, na estrutura do modelo enviado
+/// pelo Adriano: cabeçalho com logo e título ORÇAMENTO, dados do
+/// cliente, itens em tabela numerada, total em destaque, condições e
+/// observações. Nome da empresa uma vez só, no cabeçalho.
+Future<Uint8List> _quotePdfBytes(AppStore store, Quote quote) async {
+  final doc = pw.Document();
+  final logo = _logoBytes(store);
+  pw.ImageProvider? logoImage;
+  if (logo != null) {
+    try {
+      logoImage = pw.MemoryImage(logo);
+    } catch (_) {
+      logoImage = null;
+    }
+  }
+  final green = PdfColor.fromInt(0xFF0B7A3E);
+  final dark = PdfColor.fromInt(0xFF17301F);
+  final muted = PdfColor.fromInt(0xFF5F6F63);
+  final light = PdfColor.fromInt(0xFFE5F5E9);
+  final border = PdfColor.fromInt(0xFFC9D8CC);
+
+  pw.Widget sectionTitle(String title) => pw.Container(
+        width: double.infinity,
+        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+        decoration: pw.BoxDecoration(color: light),
+        child: pw.Text(title,
+            style: pw.TextStyle(
+                fontSize: 11,
+                fontWeight: pw.FontWeight.bold,
+                color: green)),
+      );
+  pw.Widget infoRow(String label, String value) => pw.Padding(
+        padding: const pw.EdgeInsets.only(top: 4),
+        child: pw.RichText(
+          text: pw.TextSpan(children: [
+            pw.TextSpan(
+                text: '$label: ',
+                style: pw.TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: pw.FontWeight.bold,
+                    color: dark)),
+            pw.TextSpan(
+                text: value,
+                style: pw.TextStyle(fontSize: 10.5, color: dark)),
+          ]),
+        ),
+      );
+  pw.Widget cell(String text,
+          {bool bold = false, bool right = false, bool center = false}) =>
+      pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        child: pw.Text(text,
+            textAlign: center
+                ? pw.TextAlign.center
+                : (right ? pw.TextAlign.right : pw.TextAlign.left),
+            style: pw.TextStyle(
+                fontSize: 10,
+                fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                color: dark)),
+      );
+  pw.Widget headerCell(String text,
+          {bool right = false, bool center = false}) =>
+      pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: pw.Text(text,
+            textAlign: center
+                ? pw.TextAlign.center
+                : (right ? pw.TextAlign.right : pw.TextAlign.left),
+            style: pw.TextStyle(
+                color: PdfColors.white,
+                fontWeight: pw.FontWeight.bold,
+                fontSize: 9.5)),
+      );
+
+  var itemNumber = 0;
+  pw.TableRow itemRow(String description, String quantity,
+      double unitPrice, double total) {
+    itemNumber += 1;
+    return pw.TableRow(children: [
+      cell('$itemNumber', center: true),
+      cell(description),
+      cell(quantity, center: true),
+      cell(_pdfMoney(unitPrice), right: true),
+      cell(_pdfMoney(total), right: true, bold: true),
+    ]);
+  }
+
+  final validityDays =
+      _dateOnly(quote.validUntil).difference(_dateOnly(quote.createdAt)).inDays;
+  final conditions = <pw.Widget>[
+    if (quote.paymentText.trim().isNotEmpty)
+      infoRow('Forma de pagamento', quote.paymentText.trim()),
+    if (store.pixKey.trim().isNotEmpty)
+      infoRow('Pix para pagamento', store.pixKey.trim()),
+    infoRow('Validade',
+        '${dates.format(quote.validUntil)}${validityDays > 0 ? ' ($validityDays dias)' : ''}'),
+    if (quote.deadlineText.trim().isNotEmpty)
+      infoRow('Prazo de entrega', quote.deadlineText.trim()),
+    if (quote.freightText.trim().isNotEmpty)
+      infoRow('Frete', quote.freightText.trim()),
+  ];
+
+  doc.addPage(
+    pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.fromLTRB(42, 40, 42, 42),
+      build: (context) => [
+        // Cabeçalho: logo da empresa, nome uma vez e título ORÇAMENTO.
+        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+          if (logoImage != null) ...[
+            pw.Container(
+              width: 78,
+              height: 78,
+              child: pw.Image(logoImage, fit: pw.BoxFit.contain),
+            ),
+            pw.SizedBox(width: 14),
+          ],
+          pw.Expanded(
+            child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (store.shopName.trim().isNotEmpty)
+                    pw.Text(store.shopName.trim(),
+                        style: pw.TextStyle(
+                            fontSize: 17,
+                            fontWeight: pw.FontWeight.bold,
+                            color: dark)),
+                  pw.Text('ORÇAMENTO',
+                      style: pw.TextStyle(
+                          fontSize: 24,
+                          fontWeight: pw.FontWeight.bold,
+                          color: green)),
+                ]),
+          ),
+          pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text('Nº ${quote.number}',
+                    style: pw.TextStyle(
+                        fontSize: 12,
+                        fontWeight: pw.FontWeight.bold,
+                        color: dark)),
+                pw.SizedBox(height: 3),
+                pw.Text('Data: ${dates.format(quote.createdAt)}',
+                    style: pw.TextStyle(fontSize: 10.5, color: muted)),
+              ]),
+        ]),
+        pw.SizedBox(height: 12),
+        pw.Container(height: 2, color: green),
+        pw.SizedBox(height: 14),
+        sectionTitle('DADOS DO CLIENTE'),
+        infoRow('Cliente', quote.customerName),
+        if (quote.phone.trim().isNotEmpty)
+          infoRow('Telefone', quote.phone.trim()),
+        if (quote.address.trim().isNotEmpty)
+          infoRow('Endereço', quote.address.trim()),
+        if (quote.city.trim().isNotEmpty)
+          infoRow('Cidade', quote.city.trim()),
+        pw.SizedBox(height: 16),
+        sectionTitle('ITENS DO ORÇAMENTO'),
+        pw.SizedBox(height: 8),
+        pw.Table(
+          border: pw.TableBorder.all(color: border),
+          columnWidths: const {
+            0: pw.FlexColumnWidth(0.7),
+            1: pw.FlexColumnWidth(4),
+            2: pw.FlexColumnWidth(0.9),
+            3: pw.FlexColumnWidth(1.6),
+            4: pw.FlexColumnWidth(1.6),
+          },
+          children: [
+            pw.TableRow(
+              decoration: pw.BoxDecoration(color: green),
+              children: [
+                headerCell('Item', center: true),
+                headerCell('Descrição do produto/serviço'),
+                headerCell('Qtd.', center: true),
+                headerCell('Valor unit.', right: true),
+                headerCell('Total', right: true),
+              ],
+            ),
+            for (final item in quote.items)
+              itemRow(
+                  item.description.trim().isEmpty
+                      ? 'Item'
+                      : item.description.trim(),
+                  _fmtQuantity(item.quantity),
+                  item.unitPrice,
+                  item.subtotal),
+            if (quote.laborCost > 0)
+              itemRow('Mão de obra', '1', quote.laborCost, quote.laborCost),
+            if (quote.materialCost > 0)
+              itemRow('Material', '1', quote.materialCost, quote.materialCost),
+          ],
+        ),
+        pw.SizedBox(height: 12),
+        pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Container(
+            width: 260,
+            child: pw.Column(children: [
+              pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text('Subtotal',
+                        style: pw.TextStyle(fontSize: 11, color: dark)),
+                    pw.Text(_pdfMoney(quote.subtotal),
+                        style: pw.TextStyle(fontSize: 11, color: dark)),
+                  ]),
+              if (quote.discount > 0) ...[
+                pw.SizedBox(height: 4),
+                pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('Desconto',
+                          style: pw.TextStyle(fontSize: 11, color: dark)),
+                      pw.Text('-${_pdfMoney(quote.discount)}',
+                          style: pw.TextStyle(fontSize: 11, color: dark)),
+                    ]),
+              ],
+              pw.SizedBox(height: 8),
+              pw.Container(
+                padding:
+                    const pw.EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                decoration: pw.BoxDecoration(
+                    color: green,
+                    borderRadius: pw.BorderRadius.circular(8)),
+                child: pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('VALOR TOTAL',
+                          style: pw.TextStyle(
+                              fontSize: 12,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.white)),
+                      pw.Text(_pdfMoney(quote.total),
+                          style: pw.TextStyle(
+                              fontSize: 16,
+                              fontWeight: pw.FontWeight.bold,
+                              color: PdfColors.white)),
+                    ]),
+              ),
+            ]),
+          ),
+        ),
+        pw.SizedBox(height: 18),
+        sectionTitle('CONDIÇÕES DO ORÇAMENTO'),
+        ...conditions,
+        if (quote.notes.trim().isNotEmpty) ...[
+          pw.SizedBox(height: 16),
+          sectionTitle('OBSERVAÇÕES'),
+          pw.Padding(
+            padding: const pw.EdgeInsets.only(top: 5),
+            child: pw.Text(quote.notes.trim(),
+                style: pw.TextStyle(fontSize: 10.5, color: dark)),
+          ),
+        ],
+        pw.SizedBox(height: 30),
+        pw.Center(
+          child: pw.Text('Agradecemos pela preferência!',
+              style: pw.TextStyle(
+                  fontSize: 12,
+                  fontWeight: pw.FontWeight.bold,
+                  color: green)),
+        ),
+      ],
+    ),
+  );
+  return doc.save();
+}
+
+'''
+_pdf_start164 = s.find("/// PDF profissional A4 do orçamento, com a logo da empresa quando houver.")
+_pdf_end164 = s.find("Future<void> _shareQuotePdf(", _pdf_start164)
+if _pdf_start164 < 0 or _pdf_end164 < 0:
+    print("::error::Função do PDF não localizada (1.16.4).", flush=True)
+    raise SystemExit("Função do PDF não localizada (1.16.4).")
+s = s[:_pdf_start164] + _pdf164 + s[_pdf_end164:]
+
+for _needle164 in ("DADOS DO CLIENTE", "ITENS DO ORÇAMENTO",
+                   "Descrição do produto/serviço", "Valor unit.",
+                   "VALOR TOTAL", "CONDIÇÕES DO ORÇAMENTO",
+                   "OBSERVAÇÕES", "Agradecemos pela preferência!",
+                   "Endereço do cliente (opcional)", "Frete (opcional)",
+                   "Logo da empresa", "Escolher foto/logo"):
+    if _needle164 not in s:
+        print(f"::error::Correção não localizada (1.16.4): {_needle164}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.16.4): {_needle164}")
+if "Cleanup" in s:
+    print("::error::Nome do modelo vazou para o app (1.16.4).", flush=True)
+    raise SystemExit("Nome do modelo vazou para o app (1.16.4).")
+
+if "'1.16.3'" not in s:
+    print("::error::Rótulo de versão não localizado (1.16.4).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.16.4).")
+s = s.replace("'1.16.3'", "'1.16.4'")
+_pubspec_1164 = Path("pubspec.yaml")
+_p1164 = _pubspec_1164.read_text()
+if "version: 1.16.3+42" not in _p1164:
+    print("::error::Versão do pubspec não localizada (1.16.4).", flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.16.4).")
+_pubspec_1164.write_text(
+    _p1164.replace("version: 1.16.3+42", "version: 1.16.4+43", 1))
+main.write_text(s)
+print("Versão 1.16.4: PDF do orçamento no modelo enviado (dados do "
+      "cliente com endereço/cidade, itens numerados, valor total em "
+      "destaque, condições com frete, observações), sem copiar a marca "
+      "do modelo.")
