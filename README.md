@@ -1,6 +1,8 @@
-# Fiado Livre: Vendas, Orçamento e Preço
+# Meu Comércio: Fiado e Vendas
 
-**Fiado, vendas, orçamento e preço certo, grátis até 50 clientes.**
+**Fiado, vendas, orçamentos e preço certo, grátis até 50 clientes.**
+
+> O Fiado Livre agora é **Meu Comércio** (desde a versão 1.16.1).
 
 Aplicativo de controle de fiado e gestão financeira para comerciantes:
 clientes, compras com data e vencimento, cobrança pelo WhatsApp com Pix,
@@ -9,8 +11,9 @@ texto no WhatsApp e PDF profissional com logo da empresa, precificação
 e backup dos dados. Grátis até 50 clientes, sem login e sem propaganda
 no básico — os dados ficam no aparelho.
 
-> O app nasceu como "Fiado Fácil" e foi renomeado para **Fiado Livre** na
-> versão 1.1.0 para se diferenciar do homônimo já existente na Play Store.
+> O app nasceu como "Fiado Fácil", foi **Fiado Livre** da 1.1.0 à
+> 1.16.0 e passou a se chamar **Meu Comércio** na 1.16.1, por escolha
+> do Adriano.
 > O repositório, o package name (`com.fiadofacil.fiado_facil`) e a release
 > `fiado-facil-latest` mantêm os nomes antigos de propósito, para preservar
 > a atualização por cima e os dados dos usuários.

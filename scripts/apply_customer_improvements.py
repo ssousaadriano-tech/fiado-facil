@@ -17669,3 +17669,68 @@ for needle in ("Orçamentos", "Novo orçamento", "Enviar texto no WhatsApp",
 main.write_text(s)
 print("Versão 1.16.0: orçamentos com logo da empresa, envio em texto "
       "no WhatsApp, PDF profissional e conversão em venda/fiado.")
+
+# --- 1.16.1: novo nome escolhido pelo Adriano: Meu Comércio ---
+# Package, assinatura, repo/release e dados não mudam: só o nome exibido.
+s = main.read_text()
+s = s.replace("Fiado Livre", "Meu Comércio")
+s = s.replace(
+    "'Fiado, vendas, orçamento e preço certo, grátis até 50 clientes.'",
+    "'Fiado, vendas, orçamentos e preço certo, grátis até 50 clientes.'")
+s = s.replace(
+    "'Oi! Estou usando o app Meu Comércio para '",
+    "'Oi! Estou usando o app Meu Comércio (antes Fiado Livre) para '")
+if "'1.16.0'" not in s:
+    print("::error::Rótulo de versão não localizado (1.16.1).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.16.1).")
+s = s.replace("'1.16.0'", "'1.16.1'")
+for _needle1161 in ("Meu Comércio", "antes Fiado Livre", "Orçamentos",
+                    "grátis até 50 clientes"):
+    if _needle1161 not in s:
+        print(f"::error::Correção não localizada (1.16.1): {_needle1161}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.16.1): {_needle1161}")
+_pubspec_1161 = Path("pubspec.yaml")
+_p1161 = _pubspec_1161.read_text()
+if "version: 1.16.0+39" not in _p1161:
+    print("::error::Versão do pubspec não localizada (1.16.1).", flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.16.1).")
+_pubspec_1161.write_text(
+    _p1161.replace("version: 1.16.0+39", "version: 1.16.1+40", 1))
+main.write_text(s)
+print("Versão 1.16.1: Fiado Livre agora é Meu Comércio (nome do app, "
+      "textos e compartilhamento; dados e assinatura preservados).")
+
+# Rótulo do ícone no Android: o script roda antes do flutter create e o
+# manifest gravado aqui é preservado por ele (conferido localmente).
+_manifest_dir = Path("android/app/src/main")
+_manifest_dir.mkdir(parents=True, exist_ok=True)
+(_manifest_dir / "AndroidManifest.xml").write_text(
+    '<manifest xmlns:android="http://schemas.android.com/apk/res/android">\n'
+    '    <application android:label="Meu Comércio" '
+    'android:name="${applicationName}" '
+    'android:icon="@mipmap/ic_launcher">\n'
+    '        <activity android:name=".MainActivity" '
+    'android:exported="true" android:launchMode="singleTop" '
+    'android:taskAffinity="" android:theme="@style/LaunchTheme" '
+    'android:configChanges="orientation|keyboardHidden|keyboard|'
+    'screenSize|smallestScreenSize|locale|layoutDirection|fontScale|'
+    'screenLayout|density|uiMode" android:hardwareAccelerated="true" '
+    'android:windowSoftInputMode="adjustResize">\n'
+    '            <meta-data '
+    'android:name="io.flutter.embedding.android.NormalTheme" '
+    'android:resource="@style/NormalTheme" />\n'
+    '            <intent-filter>\n'
+    '                <action android:name="android.intent.action.MAIN"/>\n'
+    '                <category '
+    'android:name="android.intent.category.LAUNCHER"/>\n'
+    '            </intent-filter>\n'
+    '        </activity>\n'
+    '        <meta-data android:name="flutterEmbedding" '
+    'android:value="2" />\n'
+    '    </application>\n'
+    '    <queries><intent>'
+    '<action android:name="android.intent.action.PROCESS_TEXT"/>'
+    '<data android:mimeType="text/plain"/></intent></queries>\n'
+    '</manifest>\n')
+print("Rótulo do ícone Android: Meu Comércio.")
