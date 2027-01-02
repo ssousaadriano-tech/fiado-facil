@@ -15974,3 +15974,1698 @@ main.write_text(s)
 print("Versão 1.15.0: fontes menores e telas compactas, precificação "
       "explicada com ajudante de matéria-prima e campos vazios com "
       "marca d'água e exemplo tocável.")
+
+# --- 1.16.0: orçamentos com logo, texto no WhatsApp e PDF profissional ---
+s = main.read_text()
+def rep(old, new, count=1, label=""):
+    global s
+    found = s.count(old)
+    if found < count:
+        raise SystemExit(f"Trecho não localizado (1.16.0) {label}: {old[:90]!r} achou {found}")
+    s = s.replace(old, new, count)
+
+# Imports + dependências (PDF profissional e redução da logo)
+rep("import 'package:file_picker/file_picker.dart';",
+    "import 'package:file_picker/file_picker.dart';\n"
+    "import 'dart:typed_data';\n"
+    "import 'package:pdf/pdf.dart';\n"
+    "import 'package:pdf/widgets.dart' as pw;\n"
+    "import 'package:image/image.dart' as img;",
+    label="imports")
+pubspec = Path("pubspec.yaml")
+p = pubspec.read_text()
+if "pdf:" not in p:
+    p = p.replace("dependencies:\n",
+                  "dependencies:\n  pdf: ^3.11.1\n  image: ^4.3.0\n", 1)
+if "version: 1.15.0+38" not in p:
+    raise SystemExit("Versão do pubspec não localizada (1.16.0).")
+pubspec.write_text(p.replace("version: 1.15.0+38", "version: 1.16.0+39", 1))
+rep("const String _appVersionLabel = '1.15.0';",
+    "const String _appVersionLabel = '1.16.0';", label="versão")
+s = s.replace("'Fiado, vendas do dia e preço certo, grátis até 50 clientes.'",
+              "'Fiado, vendas, orçamento e preço certo, grátis até 50 clientes.'")
+s = s.replace("'controlar fiado, vendas do dia e preço dos produtos. '",
+              "'controlar fiado, vendas, orçamentos em texto e PDF e preço dos produtos. '")
+
+# AppStore: orçamentos, logo e contador
+rep("  final List<Product> products = [];",
+    "  final List<Product> products = [];\n  final List<Quote> quotes = [];",
+    label="campo quotes")
+rep("  String pixKey = '';",
+    "  String pixKey = '';\n"
+    "  String shopLogoBase64 = '';\n"
+    "  int quoteCounter = 0;",
+    label="campo logo")
+rep("""    products.addAll(_decodeStored('products', Product.fromJson)
+        .where((p) => p.name.trim().isNotEmpty && p.price > 0));""",
+    """    products.addAll(_decodeStored('products', Product.fromJson)
+        .where((p) => p.name.trim().isNotEmpty && p.price > 0));
+    quotes.addAll(_decodeStored('quotes', Quote.fromJson)
+        .where((q) => q.customerName.trim().isNotEmpty && q.items.isNotEmpty));""",
+    label="load quotes")
+rep("    pixKey = prefs!.getString('pixKey') ?? '';",
+    "    pixKey = prefs!.getString('pixKey') ?? '';\n"
+    "    shopLogoBase64 = prefs!.getString('shopLogoBase64') ?? '';\n"
+    "    quoteCounter = prefs!.getInt('quoteCounter') ??\n"
+    "        quotes.fold(0, (m, q) => q.number > m ? q.number : m);",
+    label="load logo")
+rep("  Future<void> save(\n      {bool allowEmpty = false, bool allowEmptyProducts = false}) {",
+    "  Future<void> save(\n      {bool allowEmpty = false,\n"
+    "      bool allowEmptyProducts = false,\n"
+    "      bool allowEmptyQuotes = false}) {",
+    label="save assinatura")
+rep("""    final productsJson =
+        jsonEncode(products.map((x) => x.toJson()).toList());""",
+    """    final productsJson =
+        jsonEncode(products.map((x) => x.toJson()).toList());
+    final quotesJson = jsonEncode(quotes.map((x) => x.toJson()).toList());
+    final logo = shopLogoBase64;
+    final counter = quoteCounter;""",
+    label="save quotes json")
+rep("    final productsEmpty = products.isEmpty;",
+    "    final productsEmpty = products.isEmpty;\n"
+    "    final quotesEmpty = quotes.isEmpty;",
+    label="save quotes empty")
+rep("""      await writeList('products', productsJson, productsEmpty,
+          allow: allowEmptyProducts);""",
+    """      await writeList('products', productsJson, productsEmpty,
+          allow: allowEmptyProducts);
+      await writeList('quotes', quotesJson, quotesEmpty,
+          allow: allowEmptyQuotes);""",
+    label="save write quotes")
+rep("      await p.setString('pixKey', pix);",
+    """      await p.setString('pixKey', pix);
+      if (logo.isEmpty) {
+        await p.remove('shopLogoBase64');
+      } else {
+        await p.setString('shopLogoBase64', logo);
+      }
+      await p.setInt('quoteCounter', counter);""",
+    label="save logo")
+
+# Recuperar dados anteriores também volta orçamentos
+rep("""    final prevProducts = _decodeStored('products_prev', Product.fromJson)
+        .where((p) => p.name.trim().isNotEmpty && p.price > 0)
+        .toList();""",
+    """    final prevProducts = _decodeStored('products_prev', Product.fromJson)
+        .where((p) => p.name.trim().isNotEmpty && p.price > 0)
+        .toList();
+    final prevQuotesRaw = prefs?.getString('quotes_prev');
+    final prevQuotes = _decodeStored('quotes_prev', Quote.fromJson)
+        .where((q) => q.customerName.trim().isNotEmpty && q.items.isNotEmpty)
+        .toList();""",
+    label="prev quotes")
+rep("""    if (prevProductsRaw != null) {
+      products
+        ..clear()
+        ..addAll(prevProducts);
+    }
+    save(allowEmpty: true);""",
+    """    if (prevProductsRaw != null) {
+      products
+        ..clear()
+        ..addAll(prevProducts);
+    }
+    if (prevQuotesRaw != null) {
+      quotes
+        ..clear()
+        ..addAll(prevQuotes);
+    }
+    save(allowEmpty: true, allowEmptyQuotes: true);""",
+    label="prev quotes aplicar")
+
+# Navegação: aba Orçamentos entre Produtos e Preço (índices auditados:
+# Preço 4->5, Gestão 5->6, avatar e atalhos do dashboard idem)
+rep("        ProductsPage(store: widget.store),",
+    "        ProductsPage(store: widget.store),\n"
+    "        QuotesPage(store: widget.store),",
+    label="página orçamentos")
+rep("onOpenPricing: () => setState(() => index = 4)",
+    "onOpenPricing: () => setState(() => index = 5)", label="índice preço")
+rep("onPressed: () => setState(() => index = 5),",
+    "onPressed: () => setState(() => index = 6),", label="índice gestão avatar")
+s = s.replace("onNavigate(5)", "onNavigate(6)")
+rep("fontSize: 11.5, fontWeight: FontWeight.w600",
+    "fontSize: 10.5, fontWeight: FontWeight.w600", label="fonte abas")
+rep("""            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),""",
+    """            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),
+            NavigationDestination(icon: Icon(Icons.request_quote_outlined), selectedIcon: Icon(Icons.request_quote), label: 'Orçamentos'),""",
+    label="aba orçamentos")
+
+# Gestão: foto/logo da empresa
+logo_ui = """      _sectionTitle('Foto / logo da empresa'),
+      const Text('Escolha a foto ou logo da sua empresa. Ela aparece no '
+          'PDF profissional dos orçamentos, junto do nome do '
+          'estabelecimento.'),
+      const SizedBox(height: 10),
+      if (_logoBytes(store) != null) ...[
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.memory(_logoBytes(store)!,
+                width: 92, height: 92, fit: BoxFit.contain),
+          ),
+        ),
+        const SizedBox(height: 10),
+      ],
+      Row(children: [
+        Expanded(child: FilledButton.icon(
+          onPressed: () async {
+            await _pickShopLogo(context, store);
+            if (mounted) setState(() {});
+          },
+          icon: const Icon(Icons.image_outlined),
+          label: Text(_logoBytes(store) == null
+              ? 'Escolher foto/logo'
+              : 'Trocar foto/logo'),
+        )),
+        if (_logoBytes(store) != null) ...[
+          const SizedBox(width: 10),
+          Expanded(child: OutlinedButton.icon(
+            onPressed: () async {
+              store.shopLogoBase64 = '';
+              await store.save();
+              if (mounted) setState(() {});
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                    content: Text('Logo removida dos orçamentos.')));
+              }
+            },
+            icon: const Icon(Icons.delete_outline, color: Colors.red),
+            label: const Text('Remover logo'),
+          )),
+        ],
+      ]),
+      _sectionTitle('Orçamentos'),
+      const Text('Monte orçamentos com itens, mão de obra, desconto e '
+          'validade na aba Orçamentos, na barra de baixo. Envie para o '
+          'cliente em texto no WhatsApp ou em PDF profissional com a '
+          'sua logo, e quando aprovar, vire venda ou fiado sem digitar '
+          'de novo.'),
+"""
+rep("      _sectionTitle('Cobrança'),", logo_ui + "      _sectionTitle('Cobrança'),",
+    label="gestão logo")
+
+# Backup: orçamentos + logo + contador; antigo sem os campos mantém os atuais
+rep("  'products': store.products.map((p) => p.toJson()).toList(),",
+    "  'products': store.products.map((p) => p.toJson()).toList(),\n"
+    "  'quotes': store.quotes.map((q) => q.toJson()).toList(),\n"
+    "  'shopLogoBase64': store.shopLogoBase64,\n"
+    "  'quoteCounter': store.quoteCounter,",
+    label="backup json")
+rep("({int customers, int debts, int sales, int products}) _restoreBackup(",
+    "({int customers, int debts, int sales, int products, int quotes}) "
+    "_restoreBackup(",
+    label="restore assinatura")
+rep("""  if (decoded.containsKey('pixKey')) {
+    store.pixKey = (decoded['pixKey'] ?? '').toString();
+  }
+  store.save(allowEmpty: true);""",
+    """  if (decoded.containsKey('pixKey')) {
+    store.pixKey = (decoded['pixKey'] ?? '').toString();
+  }
+  // Backup antigo, sem orçamentos/logo: mantém os atuais do aparelho,
+  // igual à regra de produtos e Pix. Com os campos, substitui.
+  final rawQuotes = decoded['quotes'];
+  if (rawQuotes is List) {
+    final restoredQuotes = rawQuotes
+        .whereType<Map>()
+        .map((x) => Quote.fromJson(Map<String, dynamic>.from(x)))
+        .where((q) => q.customerName.trim().isNotEmpty && q.items.isNotEmpty)
+        .toList();
+    store.quotes
+      ..clear()
+      ..addAll(restoredQuotes);
+  }
+  if (decoded.containsKey('shopLogoBase64')) {
+    store.shopLogoBase64 = (decoded['shopLogoBase64'] ?? '').toString();
+  }
+  final restoredCounter = (decoded['quoteCounter'] as num?)?.toInt();
+  final maxNumber =
+      store.quotes.fold(0, (m, q) => q.number > m ? q.number : m);
+  store.quoteCounter = restoredCounter != null && restoredCounter > maxNumber
+      ? restoredCounter
+      : maxNumber;
+  store.save(allowEmpty: true, allowEmptyQuotes: true);""",
+    label="restore quotes")
+rep("    products: store.products.length\n  );",
+    "    products: store.products.length,\n"
+    "    quotes: store.quotes.length\n  );",
+    label="restore retorno")
+rep("""    productsCount =
+        decoded['products'] is List ? (decoded['products'] as List).length : null;""",
+    """    productsCount =
+        decoded['products'] is List ? (decoded['products'] as List).length : null;
+    quotesCount =
+        decoded['quotes'] is List ? (decoded['quotes'] as List).length : null;""",
+    label="import quotes count")
+rep("  int? productsCount;", "  int? productsCount;\n  int? quotesCount;",
+    label="import quotes var")
+rep("""        '${productsCount == null ? ' e não traz produtos (os atuais ficam)' : ' e $productsCount produto(s)'}.\\n\\n'""",
+    """        '${productsCount == null ? ' e não traz produtos (os atuais ficam)' : ' e $productsCount produto(s)'}'
+        '${quotesCount == null ? ' e não traz orçamentos (os atuais ficam)' : ' e $quotesCount orçamento(s)'}.\\n\\n'""",
+    label="import texto")
+rep("""      content: Text('Backup restaurado: ${summary.customers} cliente(s), ${summary.debts} fiado(s), ${summary.sales} venda(s) e ${summary.products} produto(s).')));""",
+    """      content: Text('Backup restaurado: ${summary.customers} cliente(s), ${summary.debts} fiado(s), ${summary.sales} venda(s), ${summary.products} produto(s) e ${summary.quotes} orçamento(s).')));""",
+    label="import resumo")
+
+# Módulo de orçamentos no fim do arquivo
+module = r'''
+
+// ---------------------------------------------------------------------------
+// Orçamentos (1.16.0): orçamento junto do fiado, com logo da empresa,
+// envio em texto no WhatsApp e PDF profissional. Dados em lista própria
+// ('quotes'), campos novos opcionais: backup antigo sem orçamentos/logo
+// restaura sem apagar os atuais.
+// ---------------------------------------------------------------------------
+
+class Quote {
+  Quote({
+    required this.id,
+    required this.number,
+    required this.customerName,
+    this.customerId,
+    this.phone = '',
+    required this.items,
+    this.laborCost = 0,
+    this.materialCost = 0,
+    this.discount = 0,
+    required this.createdAt,
+    required this.validUntil,
+    this.deadlineText = '',
+    this.paymentText = '',
+    this.notes = '',
+    this.status = 'aguardando',
+    this.convertedTo = '',
+  });
+  final String id;
+  final int number;
+  String customerName;
+  String? customerId;
+  String phone;
+  List<DebtItem> items;
+  double laborCost;
+  double materialCost;
+  double discount;
+  DateTime createdAt;
+  DateTime validUntil;
+  String deadlineText;
+  String paymentText;
+  String notes;
+  String status; // aguardando | aprovado | recusado | vencido
+  String convertedTo; // '' | 'venda' | 'fiado'
+
+  double get itemsTotal =>
+      items.fold(0.0, (sum, item) => sum + item.subtotal);
+  double get subtotal =>
+      ((itemsTotal + laborCost + materialCost) * 100).round() / 100;
+  double get total {
+    final value = subtotal - discount;
+    return value < 0 ? 0 : (value * 100).round() / 100;
+  }
+
+  String get displayStatus {
+    if (status == 'aguardando' &&
+        _dateOnly(validUntil).isBefore(_dateOnly(DateTime.now()))) {
+      return 'vencido';
+    }
+    return status;
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'number': number,
+        'customerName': customerName,
+        'customerId': customerId,
+        'phone': phone,
+        'items': items.map((i) => i.toJson()).toList(),
+        'laborCost': laborCost,
+        'materialCost': materialCost,
+        'discount': discount,
+        'createdAt': createdAt.toIso8601String(),
+        'validUntil': validUntil.toIso8601String(),
+        'deadlineText': deadlineText,
+        'paymentText': paymentText,
+        'notes': notes,
+        'status': status,
+        'convertedTo': convertedTo,
+      };
+
+  factory Quote.fromJson(Map<String, dynamic> j) => Quote(
+        id: (j['id'] ?? '').toString(),
+        number: (j['number'] as num?)?.toInt() ?? 0,
+        customerName: (j['customerName'] ?? '').toString(),
+        customerId: j['customerId']?.toString(),
+        phone: (j['phone'] ?? '').toString(),
+        items: ((j['items'] as List?) ?? const [])
+            .whereType<Map>()
+            .map((x) => DebtItem.fromJson(Map<String, dynamic>.from(x)))
+            .where((i) => i.quantity > 0 && i.unitPrice > 0)
+            .toList(),
+        laborCost: (j['laborCost'] as num?)?.toDouble() ?? 0,
+        materialCost: (j['materialCost'] as num?)?.toDouble() ?? 0,
+        discount: (j['discount'] as num?)?.toDouble() ?? 0,
+        createdAt:
+            DateTime.tryParse((j['createdAt'] ?? '').toString()) ??
+                DateTime.now(),
+        validUntil:
+            DateTime.tryParse((j['validUntil'] ?? '').toString()) ??
+                DateTime.now().add(const Duration(days: 7)),
+        deadlineText: (j['deadlineText'] ?? '').toString(),
+        paymentText: (j['paymentText'] ?? '').toString(),
+        notes: (j['notes'] ?? '').toString(),
+        status: const ['aguardando', 'aprovado', 'recusado', 'vencido']
+                .contains(j['status'])
+            ? j['status'].toString()
+            : 'aguardando',
+        convertedTo: (j['convertedTo'] ?? '').toString(),
+      );
+}
+
+String _quoteStatusLabel(String status) => switch (status) {
+      'aprovado' => 'Aprovado',
+      'recusado' => 'Recusado',
+      'vencido' => 'Vencido',
+      _ => 'Aguardando',
+    };
+
+Color _quoteStatusColor(String status) => switch (status) {
+      'aprovado' => const Color(0xFF0B7A3E),
+      'recusado' => const Color(0xFFB71C1C),
+      'vencido' => const Color(0xFFE65100),
+      _ => const Color(0xFF1565C0),
+    };
+
+Uint8List? _logoBytes(AppStore store) {
+  final raw = store.shopLogoBase64.trim();
+  if (raw.isEmpty) return null;
+  try {
+    return base64Decode(raw);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Texto do orçamento para WhatsApp/copiar: nome da empresa uma vez só,
+/// um item por linha com a conta, subtotal/desconto/total reconciliando.
+String _quoteText(AppStore store, Quote quote) {
+  final buffer = StringBuffer();
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('*${store.shopName.trim()}*');
+  }
+  buffer
+    ..writeln('*Orçamento nº ${quote.number}*')
+    ..writeln('Cliente: ${quote.customerName}')
+    ..writeln('Data: ${dates.format(quote.createdAt)}')
+    ..writeln('Validade: ${dates.format(quote.validUntil)}')
+    ..writeln('');
+  for (final item in quote.items) {
+    final desc =
+        item.description.trim().isEmpty ? 'Item' : item.description.trim();
+    buffer.writeln('• ${_fmtQuantity(item.quantity)} x $desc '
+        '(${_fmtQuantity(item.quantity)} x ${money.format(item.unitPrice)} '
+        '= ${money.format(item.subtotal)})');
+  }
+  if (quote.laborCost > 0) {
+    buffer.writeln('• Mão de obra — ${money.format(quote.laborCost)}');
+  }
+  if (quote.materialCost > 0) {
+    buffer.writeln('• Material — ${money.format(quote.materialCost)}');
+  }
+  buffer.writeln('');
+  if (quote.discount > 0) {
+    buffer
+      ..writeln('Subtotal: ${money.format(quote.subtotal)}')
+      ..writeln('Desconto: -${money.format(quote.discount)}');
+  }
+  buffer.writeln('*Total: ${money.format(quote.total)}*');
+  if (quote.deadlineText.trim().isNotEmpty) {
+    buffer.writeln('Prazo: ${quote.deadlineText.trim()}');
+  }
+  if (quote.paymentText.trim().isNotEmpty) {
+    buffer.writeln('Pagamento: ${quote.paymentText.trim()}');
+  }
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  if (quote.notes.trim().isNotEmpty) {
+    buffer.writeln('Observações: ${quote.notes.trim()}');
+  }
+  buffer.writeln('Qualquer dúvida, é só chamar. Obrigado!');
+  return buffer.toString().trim();
+}
+
+String _pdfMoney(double value) =>
+    money.format(value).replaceAll('\u00A0', ' ');
+
+/// PDF profissional A4 do orçamento, com a logo da empresa quando houver.
+Future<Uint8List> _quotePdfBytes(AppStore store, Quote quote) async {
+  final doc = pw.Document();
+  final logo = _logoBytes(store);
+  pw.ImageProvider? logoImage;
+  if (logo != null) {
+    try {
+      logoImage = pw.MemoryImage(logo);
+    } catch (_) {
+      logoImage = null;
+    }
+  }
+  final green = PdfColor.fromInt(0xFF0B7A3E);
+  final dark = PdfColor.fromInt(0xFF17301F);
+  final muted = PdfColor.fromInt(0xFF5F6F63);
+  final light = PdfColor.fromInt(0xFFE5F5E9);
+  pw.Widget cell(String text,
+          {bool bold = false, bool right = false, double size = 10}) =>
+      pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+        child: pw.Text(text,
+            textAlign: right ? pw.TextAlign.right : pw.TextAlign.left,
+            style: pw.TextStyle(
+                fontSize: size,
+                fontWeight: bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                color: dark)),
+      );
+  final rows = <pw.TableRow>[
+    pw.TableRow(
+      decoration: pw.BoxDecoration(color: green),
+      children: [
+        pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: pw.Text('Item / serviço',
+                style: pw.TextStyle(
+                    color: PdfColors.white,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 10))),
+        pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: pw.Text('Qtd.',
+                textAlign: pw.TextAlign.right,
+                style: pw.TextStyle(
+                    color: PdfColors.white,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 10))),
+        pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: pw.Text('Valor de cada um',
+                textAlign: pw.TextAlign.right,
+                style: pw.TextStyle(
+                    color: PdfColors.white,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 10))),
+        pw.Padding(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            child: pw.Text('Total',
+                textAlign: pw.TextAlign.right,
+                style: pw.TextStyle(
+                    color: PdfColors.white,
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 10))),
+      ],
+    ),
+    for (final item in quote.items)
+      pw.TableRow(children: [
+        cell(item.description.trim().isEmpty
+            ? 'Item'
+            : item.description.trim()),
+        cell(_fmtQuantity(item.quantity), right: true),
+        cell(_pdfMoney(item.unitPrice), right: true),
+        cell(_pdfMoney(item.subtotal), right: true, bold: true),
+      ]),
+    if (quote.laborCost > 0)
+      pw.TableRow(children: [
+        cell('Mão de obra'),
+        cell('1', right: true),
+        cell(_pdfMoney(quote.laborCost), right: true),
+        cell(_pdfMoney(quote.laborCost), right: true, bold: true),
+      ]),
+    if (quote.materialCost > 0)
+      pw.TableRow(children: [
+        cell('Material'),
+        cell('1', right: true),
+        cell(_pdfMoney(quote.materialCost), right: true),
+        cell(_pdfMoney(quote.materialCost), right: true, bold: true),
+      ]),
+  ];
+  doc.addPage(
+    pw.MultiPage(
+      pageFormat: PdfPageFormat.a4,
+      margin: const pw.EdgeInsets.fromLTRB(42, 40, 42, 42),
+      build: (context) => [
+        pw.Row(crossAxisAlignment: pw.CrossAxisAlignment.center, children: [
+          if (logoImage != null) ...[
+            pw.Container(
+              width: 74,
+              height: 74,
+              child: pw.Image(logoImage, fit: pw.BoxFit.contain),
+            ),
+            pw.SizedBox(width: 14),
+          ],
+          pw.Expanded(
+            child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  if (store.shopName.trim().isNotEmpty)
+                    pw.Text(store.shopName.trim(),
+                        style: pw.TextStyle(
+                            fontSize: 20,
+                            fontWeight: pw.FontWeight.bold,
+                            color: dark)),
+                  pw.Text('Orçamento nº ${quote.number}',
+                      style: pw.TextStyle(
+                          fontSize: 15,
+                          fontWeight: pw.FontWeight.bold,
+                          color: green)),
+                  pw.Text(
+                      'Data: ${dates.format(quote.createdAt)}   -   '
+                      'Validade: ${dates.format(quote.validUntil)}',
+                      style: pw.TextStyle(fontSize: 10, color: muted)),
+                ]),
+          ),
+        ]),
+        pw.SizedBox(height: 14),
+        pw.Container(height: 2, color: green),
+        pw.SizedBox(height: 14),
+        pw.Text('Cliente: ${quote.customerName}',
+            style: pw.TextStyle(
+                fontSize: 12, fontWeight: pw.FontWeight.bold, color: dark)),
+        if (quote.phone.trim().isNotEmpty)
+          pw.Text('Telefone: ${quote.phone.trim()}',
+              style: pw.TextStyle(fontSize: 10.5, color: muted)),
+        pw.SizedBox(height: 14),
+        pw.Table(
+          border: pw.TableBorder.all(color: PdfColor.fromInt(0xFFC9D8CC)),
+          columnWidths: const {
+            0: pw.FlexColumnWidth(4),
+            1: pw.FlexColumnWidth(1),
+            2: pw.FlexColumnWidth(1.8),
+            3: pw.FlexColumnWidth(1.8),
+          },
+          children: rows,
+        ),
+        pw.SizedBox(height: 12),
+        pw.Align(
+          alignment: pw.Alignment.centerRight,
+          child: pw.Container(
+            width: 240,
+            padding: const pw.EdgeInsets.all(12),
+            decoration: pw.BoxDecoration(
+                color: light,
+                borderRadius: pw.BorderRadius.circular(10)),
+            child: pw.Column(children: [
+              if (quote.discount > 0) ...[
+                pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('Subtotal',
+                          style: pw.TextStyle(fontSize: 11, color: dark)),
+                      pw.Text(_pdfMoney(quote.subtotal),
+                          style: pw.TextStyle(fontSize: 11, color: dark)),
+                    ]),
+                pw.SizedBox(height: 4),
+                pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text('Desconto',
+                          style: pw.TextStyle(fontSize: 11, color: dark)),
+                      pw.Text('-${_pdfMoney(quote.discount)}',
+                          style: pw.TextStyle(fontSize: 11, color: dark)),
+                    ]),
+                pw.SizedBox(height: 6),
+              ],
+              pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                  children: [
+                    pw.Text('TOTAL',
+                        style: pw.TextStyle(
+                            fontSize: 14,
+                            fontWeight: pw.FontWeight.bold,
+                            color: dark)),
+                    pw.Text(_pdfMoney(quote.total),
+                        style: pw.TextStyle(
+                            fontSize: 15,
+                            fontWeight: pw.FontWeight.bold,
+                            color: green)),
+                  ]),
+            ]),
+          ),
+        ),
+        pw.SizedBox(height: 16),
+        if (quote.deadlineText.trim().isNotEmpty)
+          pw.Text('Prazo: ${quote.deadlineText.trim()}',
+              style: pw.TextStyle(fontSize: 11, color: dark)),
+        if (quote.paymentText.trim().isNotEmpty)
+          pw.Text('Pagamento: ${quote.paymentText.trim()}',
+              style: pw.TextStyle(fontSize: 11, color: dark)),
+        if (store.pixKey.trim().isNotEmpty)
+          pw.Text('Pix para pagamento: ${store.pixKey.trim()}',
+              style: pw.TextStyle(fontSize: 11, color: dark)),
+        if (quote.notes.trim().isNotEmpty) ...[
+          pw.SizedBox(height: 8),
+          pw.Text('Observações: ${quote.notes.trim()}',
+              style: pw.TextStyle(fontSize: 11, color: dark)),
+        ],
+        pw.SizedBox(height: 26),
+        pw.Text('Obrigado pela preferência!',
+            style: pw.TextStyle(fontSize: 11, color: muted)),
+      ],
+    ),
+  );
+  return doc.save();
+}
+
+Future<void> _shareQuotePdf(
+    BuildContext context, AppStore store, Quote quote) async {
+  try {
+    final bytes = await _quotePdfBytes(store, quote);
+    final name = 'orcamento-${quote.number}.pdf';
+    await SharePlus.instance.share(ShareParams(
+      files: [XFile.fromData(bytes, name: name, mimeType: 'application/pdf')],
+      fileNameOverrides: [name],
+      text: 'Orçamento nº ${quote.number} — ${money.format(quote.total)}',
+      subject: 'Orçamento nº ${quote.number}',
+    ));
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Não foi possível gerar o PDF agora. Tente de novo ou envie como texto.')));
+    }
+  }
+}
+
+/// Escolher foto/logo da empresa na galeria, reduzir e guardar no app.
+Future<void> _pickShopLogo(BuildContext context, AppStore store) async {
+  final picked = await FilePicker.platform.pickFiles(
+    type: FileType.image,
+    withData: true,
+  );
+  if (picked == null || picked.files.isEmpty || !context.mounted) return;
+  final bytes = picked.files.first.bytes;
+  if (bytes == null) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Não foi possível ler a imagem escolhida.')));
+    return;
+  }
+  try {
+    final decoded = img.decodeImage(bytes);
+    if (decoded == null) throw const FormatException('imagem inválida');
+    final resized = decoded.width > 512 || decoded.height > 512
+        ? img.copyResize(decoded,
+            width: decoded.width >= decoded.height ? 512 : null,
+            height: decoded.height > decoded.width ? 512 : null)
+        : decoded;
+    final jpg = img.encodeJpg(resized, quality: 82);
+    store.shopLogoBase64 = base64Encode(jpg);
+    await store.save();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Logo salva. Ela entra no PDF dos orçamentos.')));
+    }
+  } catch (_) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text(
+              'Não consegui usar essa imagem. Escolha uma foto JPG ou PNG.')));
+    }
+  }
+}
+
+class QuotesPage extends StatefulWidget {
+  const QuotesPage({super.key, required this.store});
+  final AppStore store;
+  @override
+  State<QuotesPage> createState() => _QuotesPageState();
+}
+
+class _QuotesPageState extends State<QuotesPage> {
+  final _search = TextEditingController();
+  String _filter = 'todos';
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    final query = _search.text.trim().toLowerCase();
+    final visible = [...store.quotes]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final filtered = visible.where((q) {
+      final statusOk = _filter == 'todos' || q.displayStatus == _filter;
+      final queryOk = query.isEmpty ||
+          q.customerName.toLowerCase().contains(query) ||
+          q.number.toString().contains(query) ||
+          q.items.any(
+              (i) => i.description.toLowerCase().contains(query));
+      return statusOk && queryOk;
+    }).toList();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+        child: Row(children: [
+          Expanded(
+            child: TextField(
+              controller: _search,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Buscar orçamento ou cliente',
+                prefixIcon: const Icon(Icons.search),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(
+            onPressed: () async {
+              await Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => QuoteFormPage(store: store)));
+              if (mounted) setState(() {});
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Novo orçamento'),
+          ),
+        ]),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Wrap(spacing: 7, runSpacing: 7, children: [
+            for (final entry in const [
+              ('todos', 'Todos'),
+              ('aguardando', 'Aguardando'),
+              ('aprovado', 'Aprovados'),
+              ('recusado', 'Recusados'),
+              ('vencido', 'Vencidos'),
+            ])
+              ChoiceChip(
+                label: Text(entry.$2),
+                selected: _filter == entry.$1,
+                showCheckmark: false,
+                onSelected: (_) => setState(() => _filter = entry.$1),
+              ),
+          ]),
+        ),
+      ),
+      Expanded(
+        child: filtered.isEmpty
+            ? Center(
+                child: _emptyState(
+                Icons.request_quote_outlined,
+                store.quotes.isEmpty
+                    ? 'Nenhum orçamento ainda'
+                    : 'Nenhum orçamento aqui',
+                store.quotes.isEmpty
+                    ? 'Toque em Novo orçamento, monte os itens e envie '
+                        'para o cliente em texto ou PDF com a sua logo.'
+                    : 'Confira a busca ou o filtro escolhido.'))
+            : ListView.builder(
+                padding: const EdgeInsets.all(12),
+                itemCount: filtered.length,
+                itemBuilder: (_, i) {
+                  final quote = filtered[i];
+                  final color = _quoteStatusColor(quote.displayStatus);
+                  return Card(
+                    color: Colors.white,
+                    child: ListTile(
+                      leading: _softIconCircle(
+                          Icons.request_quote_outlined, color,
+                          radius: 20),
+                      title: Text(
+                          'Orçamento nº ${quote.number} • ${quote.customerName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style:
+                              const TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: Text(
+                          '${_quoteStatusLabel(quote.displayStatus)} • '
+                          'validade ${dates.format(quote.validUntil)}'
+                          '${quote.convertedTo.isEmpty ? '' : ' • virou ${quote.convertedTo}'}'),
+                      trailing: Text(money.format(quote.total),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: _brandDark)),
+                      onTap: () async {
+                        await Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => QuoteDetailPage(
+                                store: store, quoteId: quote.id)));
+                        if (mounted) setState(() {});
+                      },
+                    ),
+                  );
+                },
+              ),
+      ),
+    ]);
+  }
+}
+
+class QuoteFormPage extends StatefulWidget {
+  const QuoteFormPage({super.key, required this.store, this.existing});
+  final AppStore store;
+  final Quote? existing;
+  @override
+  State<QuoteFormPage> createState() => _QuoteFormPageState();
+}
+
+class _QuoteFormPageState extends State<QuoteFormPage> {
+  late final TextEditingController customerName;
+  late final TextEditingController phone;
+  late final TextEditingController labor;
+  late final TextEditingController material;
+  late final TextEditingController discount;
+  late final TextEditingController deadline;
+  late final TextEditingController payment;
+  late final TextEditingController notes;
+  late final List<_DebtItemDraft> drafts;
+  String? customerId;
+  String status = 'aguardando';
+  late DateTime validUntil;
+  String? error;
+
+  String _fmtField(double value) =>
+      value <= 0 ? '' : value.toStringAsFixed(2).replaceAll('.', ',');
+
+  @override
+  void initState() {
+    super.initState();
+    final q = widget.existing;
+    customerName = TextEditingController(text: q?.customerName ?? '');
+    phone = TextEditingController(text: q?.phone ?? '');
+    labor = TextEditingController(text: _fmtField(q?.laborCost ?? 0));
+    material = TextEditingController(text: _fmtField(q?.materialCost ?? 0));
+    discount = TextEditingController(text: _fmtField(q?.discount ?? 0));
+    deadline = TextEditingController(text: q?.deadlineText ?? '');
+    payment = TextEditingController(text: q?.paymentText ?? '');
+    notes = TextEditingController(text: q?.notes ?? '');
+    customerId = q?.customerId;
+    status = q?.status ?? 'aguardando';
+    validUntil =
+        q?.validUntil ?? DateTime.now().add(const Duration(days: 7));
+    drafts = (q == null || q.items.isEmpty)
+        ? [_DebtItemDraft()]
+        : [
+            for (final item in q.items)
+              _DebtItemDraft(
+                description: item.description,
+                quantity: _fmtQuantity(item.quantity),
+                unitPrice:
+                    item.unitPrice.toStringAsFixed(2).replaceAll('.', ','),
+              )
+          ];
+  }
+
+  @override
+  void dispose() {
+    customerName.dispose();
+    phone.dispose();
+    labor.dispose();
+    material.dispose();
+    discount.dispose();
+    deadline.dispose();
+    payment.dispose();
+    notes.dispose();
+    for (final d in drafts) {
+      d.dispose();
+    }
+    super.dispose();
+  }
+
+  double _optValue(TextEditingController c) =>
+      c.text.trim().isEmpty ? 0 : (_parseMoneyInput(c.text) ?? -1);
+
+  double get _subtotal =>
+      _draftsTotal(drafts) +
+      (_optValue(labor) < 0 ? 0 : _optValue(labor)) +
+      (_optValue(material) < 0 ? 0 : _optValue(material));
+  double get _total {
+    final value = _subtotal - (_optValue(discount) < 0 ? 0 : _optValue(discount));
+    return value < 0 ? 0 : value;
+  }
+
+  Future<void> _save() async {
+    final store = widget.store;
+    String? validation;
+    if (customerName.text.trim().isEmpty) {
+      validation = 'Informe o nome do cliente.';
+    } else {
+      validation = _draftsError(drafts);
+    }
+    if (validation == null) {
+      for (final entry in [
+        (labor, 'mão de obra'),
+        (material, 'material'),
+        (discount, 'desconto'),
+      ]) {
+        if (_optValue(entry.$1) < 0) {
+          validation =
+              'Confira o valor de ${entry.$2}: use só números, por exemplo 50,00.';
+          break;
+        }
+      }
+    }
+    if (validation == null && _optValue(discount) > _subtotal) {
+      validation = 'O desconto é maior que o subtotal. Confira os valores.';
+    }
+    if (validation != null) {
+      setState(() => error = validation);
+      return;
+    }
+    final items = _draftsToItems(drafts);
+    Quote quote;
+    final existing = widget.existing;
+    if (existing == null) {
+      store.quoteCounter += 1;
+      quote = Quote(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        number: store.quoteCounter,
+        customerName: customerName.text.trim(),
+        customerId: customerId,
+        phone: phone.text.trim(),
+        items: items,
+        laborCost: _optValue(labor),
+        materialCost: _optValue(material),
+        discount: _optValue(discount),
+        createdAt: DateTime.now(),
+        validUntil: validUntil,
+        deadlineText: deadline.text.trim(),
+        paymentText: payment.text.trim(),
+        notes: notes.text.trim(),
+        status: status,
+      );
+      store.quotes.add(quote);
+    } else {
+      quote = existing
+        ..customerName = customerName.text.trim()
+        ..customerId = customerId
+        ..phone = phone.text.trim()
+        ..items = items
+        ..laborCost = _optValue(labor)
+        ..materialCost = _optValue(material)
+        ..discount = _optValue(discount)
+        ..validUntil = validUntil
+        ..deadlineText = deadline.text.trim()
+        ..paymentText = payment.text.trim()
+        ..notes = notes.text.trim()
+        ..status = status;
+    }
+    await store.save();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+            'Orçamento nº ${quote.number} salvo: ${money.format(quote.total)}.')));
+    if (existing == null) {
+      await Navigator.of(context).pushReplacement(MaterialPageRoute(
+          builder: (_) =>
+              QuoteDetailPage(store: store, quoteId: quote.id)));
+    } else {
+      Navigator.of(context).pop();
+    }
+  }
+
+  Widget _moneyField(String label, TextEditingController controller,
+          String hint, String helper) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 9),
+        child: TextField(
+          controller: controller,
+          keyboardType:
+              const TextInputType.numberWithOptions(decimal: true),
+          onChanged: (_) => setState(() => error = null),
+          decoration: InputDecoration(
+            isDense: true,
+            labelText: label,
+            hintText: hint,
+            helperText: helper,
+            helperMaxLines: 2,
+            prefixText: 'R\$ ',
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.store;
+    return Scaffold(
+      appBar: AppBar(
+          title: Text(widget.existing == null
+              ? 'Novo orçamento'
+              : 'Editar orçamento nº ${widget.existing!.number}')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+        children: [
+          if (store.customers.isNotEmpty) ...[
+            DropdownButtonFormField<String>(
+              value: store.customers.any((c) => c.id == customerId)
+                  ? customerId
+                  : null,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Cliente cadastrado (opcional)',
+                helperText:
+                    'Escolha para preencher nome e telefone sozinho',
+                border: OutlineInputBorder(),
+              ),
+              items: store.customers
+                  .map((c) => DropdownMenuItem(
+                      value: c.id,
+                      child: Text(c.name, overflow: TextOverflow.ellipsis)))
+                  .toList(),
+              onChanged: (value) {
+                if (value == null) return;
+                final customer =
+                    store.customers.firstWhere((c) => c.id == value);
+                setState(() {
+                  customerId = value;
+                  customerName.text = customer.name;
+                  phone.text = customer.phone;
+                  error = null;
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
+          TextField(
+            controller: customerName,
+            textCapitalization: TextCapitalization.words,
+            onChanged: (_) => setState(() => error = null),
+            decoration: const InputDecoration(
+              labelText: 'Nome do cliente',
+              hintText: 'Ex.: Maria Silva',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Telefone / WhatsApp do cliente',
+              hintText: 'Ex.: (41) 99999-0000',
+              helperText: 'É para onde o orçamento vai no WhatsApp',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 16),
+          const Text('Itens / serviços',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          const Text(
+              'Um item por linha: descrição, quantidade e valor de cada um. '
+              'Ex.: 2 x instalação = 2 x R\$ 80,00.',
+              style: TextStyle(fontSize: 12.5, color: _muted)),
+          const SizedBox(height: 9),
+          _debtItemsEditor(
+            context: context,
+            store: store,
+            drafts: drafts,
+            onChanged: () => setState(() => error = null),
+            onAdd: () => setState(() {
+              drafts.add(_DebtItemDraft());
+              error = null;
+            }),
+            onRemove: (index) => setState(() {
+              drafts.removeAt(index).dispose();
+              error = null;
+            }),
+          ),
+          const SizedBox(height: 14),
+          _moneyField('Mão de obra (opcional)', labor, 'Ex.: 150,00',
+              'Quanto você cobra pelo serviço, se for separado dos itens'),
+          _moneyField('Material (opcional)', material, 'Ex.: 80,00',
+              'Material que você vai comprar para o serviço, se houver'),
+          _moneyField('Desconto (opcional)', discount, 'Ex.: 20,00',
+              'Valor que sai do total, se você der desconto'),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: _brandLight,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: const Color(0xFFB9D8C2)),
+            ),
+            child: Text(
+              'Subtotal: ${money.format(_subtotal)}'
+              '${_optValue(discount) > 0 ? ' • Desconto: -${money.format(_optValue(discount))}' : ''}'
+              '\nTotal do orçamento: ${money.format(_total)}',
+              style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w800,
+                  color: _brandDark),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(children: [
+            const Expanded(
+                child: Text('Validade do orçamento:',
+                    style: TextStyle(fontWeight: FontWeight.w700))),
+            OutlinedButton.icon(
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: context,
+                  initialDate: validUntil,
+                  firstDate:
+                      DateTime.now().subtract(const Duration(days: 365)),
+                  lastDate: DateTime.now().add(const Duration(days: 3650)),
+                );
+                if (picked != null) setState(() => validUntil = picked);
+              },
+              icon: const Icon(Icons.calendar_month_outlined),
+              label: Text(dates.format(validUntil)),
+            ),
+          ]),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: status,
+            decoration: const InputDecoration(
+              labelText: 'Situação do orçamento',
+              border: OutlineInputBorder(),
+            ),
+            items: const [
+              DropdownMenuItem(
+                  value: 'aguardando', child: Text('Aguardando resposta')),
+              DropdownMenuItem(value: 'aprovado', child: Text('Aprovado')),
+              DropdownMenuItem(value: 'recusado', child: Text('Recusado')),
+              DropdownMenuItem(value: 'vencido', child: Text('Vencido')),
+            ],
+            onChanged: (value) =>
+                setState(() => status = value ?? 'aguardando'),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: deadline,
+            decoration: const InputDecoration(
+              labelText: 'Prazo (opcional)',
+              hintText: 'Ex.: entrego em 3 dias úteis',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: payment,
+            decoration: const InputDecoration(
+              labelText: 'Forma de pagamento (opcional)',
+              hintText: 'Ex.: 50% de entrada e o resto na entrega',
+              helperText: 'Sua chave Pix entra sozinha, se cadastrada',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: notes,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Observações (opcional)',
+              hintText: 'Ex.: garantia de 90 dias',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            Text(error!,
+                style: const TextStyle(
+                    color: Colors.red, fontWeight: FontWeight.w700)),
+          ],
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _save,
+            icon: const Icon(Icons.save),
+            label: Text(widget.existing == null
+                ? 'Salvar orçamento'
+                : 'Salvar alterações'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class QuoteDetailPage extends StatelessWidget {
+  const QuoteDetailPage(
+      {super.key, required this.store, required this.quoteId});
+  final AppStore store;
+  final String quoteId;
+
+  Future<void> _convertToSale(BuildContext context, Quote quote) async {
+    String? method;
+    String? error;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Virar venda'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Lançar ${money.format(quote.total)} como venda de hoje? '
+                'Como recebeu?'),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _methodChips(
+                selected: method,
+                onChanged: (value) => set(() {
+                  method = value;
+                  error = null;
+                }),
+              ),
+            ),
+            if (error != null) ...[
+              const SizedBox(height: 8),
+              Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(error!,
+                      style: const TextStyle(color: Colors.red))),
+            ],
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () {
+                  if (method == null) {
+                    set(() => error = 'Escolha como recebeu.');
+                    return;
+                  }
+                  Navigator.pop(ctx, true);
+                },
+                child: const Text('Lançar venda')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || method == null) return;
+    store.addSale(quote.total, DateTime.now(), method: method);
+    quote
+      ..status = 'aprovado'
+      ..convertedTo = 'venda';
+    await store.save();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'Venda de ${money.format(quote.total)} lançada. Veja na aba Vendas.')));
+    }
+  }
+
+  Future<void> _convertToDebt(BuildContext context, Quote quote) async {
+    var due = DateTime.now().add(const Duration(days: 7));
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Virar fiado'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text('Lançar ${money.format(quote.total)} no fiado de '
+                '${quote.customerName}?'),
+            const SizedBox(height: 8),
+            Row(children: [
+              const Text('Vencimento: '),
+              TextButton(
+                onPressed: () async {
+                  final picked = await showDatePicker(
+                    context: ctx,
+                    initialDate: due,
+                    firstDate:
+                        DateTime.now().subtract(const Duration(days: 365)),
+                    lastDate:
+                        DateTime.now().add(const Duration(days: 3650)),
+                  );
+                  if (picked != null) set(() => due = picked);
+                },
+                child: Text(dates.format(due)),
+              ),
+            ]),
+          ]),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Lançar fiado')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    var customerId = quote.customerId;
+    if (customerId == null ||
+        !store.customers.any((c) => c.id == customerId)) {
+      final matches = store.customers.where((c) =>
+          c.name.trim().toLowerCase() ==
+          quote.customerName.trim().toLowerCase());
+      if (matches.isNotEmpty) {
+        customerId = matches.first.id;
+      } else {
+        store.addCustomer(quote.customerName, quote.phone);
+        customerId = store.customers.last.id;
+      }
+      quote.customerId = customerId;
+    }
+    final items = quote.discount > 0
+        ? [
+            DebtItem(
+                description: 'Orçamento nº ${quote.number}',
+                quantity: 1,
+                unitPrice: quote.total)
+          ]
+        : [
+            ...quote.items,
+            if (quote.laborCost > 0)
+              DebtItem(
+                  description: 'Mão de obra',
+                  quantity: 1,
+                  unitPrice: quote.laborCost),
+            if (quote.materialCost > 0)
+              DebtItem(
+                  description: 'Material',
+                  quantity: 1,
+                  unitPrice: quote.materialCost),
+          ];
+    store.addDebt(
+      customerId,
+      'Orçamento nº ${quote.number}',
+      quote.total,
+      due,
+      purchaseDate: DateTime.now(),
+      items: items,
+    );
+    quote
+      ..status = 'aprovado'
+      ..convertedTo = 'fiado';
+    await store.save();
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'Fiado de ${money.format(quote.total)} lançado para ${quote.customerName}. Veja na aba Clientes.')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: store,
+      builder: (context, _) {
+        final matches = store.quotes.where((q) => q.id == quoteId);
+        if (matches.isEmpty) {
+          return Scaffold(
+            appBar: AppBar(title: const Text('Orçamento')),
+            body: const Center(child: Text('Orçamento não encontrado.')),
+          );
+        }
+        final quote = matches.first;
+        final logo = _logoBytes(store);
+        final color = _quoteStatusColor(quote.displayStatus);
+        return Scaffold(
+          appBar: AppBar(title: Text('Orçamento nº ${quote.number}')),
+          body: ListView(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+            children: [
+              Card(
+                color: Colors.white,
+                margin: EdgeInsets.zero,
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(children: [
+                          if (logo != null) ...[
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(logo,
+                                  width: 54,
+                                  height: 54,
+                                  fit: BoxFit.contain),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          Expanded(
+                            child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (store.shopName.trim().isNotEmpty)
+                                    Text(store.shopName.trim(),
+                                        style: const TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w800)),
+                                  Text('Cliente: ${quote.customerName}',
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w700)),
+                                  Text(
+                                      'Data: ${dates.format(quote.createdAt)} • '
+                                      'Validade: ${dates.format(quote.validUntil)}',
+                                      style: const TextStyle(
+                                          fontSize: 12.5, color: _muted)),
+                                ]),
+                          ),
+                          Chip(
+                            label: Text(
+                                _quoteStatusLabel(quote.displayStatus)),
+                            backgroundColor: color.withOpacity(.14),
+                            side: BorderSide(color: color.withOpacity(.5)),
+                          ),
+                        ]),
+                        const Divider(height: 22),
+                        for (final item in quote.items)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(children: [
+                              Expanded(
+                                  child: Text(
+                                      '${_fmtQuantity(item.quantity)} x '
+                                      '${item.description.trim().isEmpty ? 'Item' : item.description.trim()}')),
+                              const SizedBox(width: 10),
+                              Text(money.format(item.subtotal),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                            ]),
+                          ),
+                        if (quote.laborCost > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(children: [
+                              const Expanded(child: Text('Mão de obra')),
+                              Text(money.format(quote.laborCost),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                            ]),
+                          ),
+                        if (quote.materialCost > 0)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Row(children: [
+                              const Expanded(child: Text('Material')),
+                              Text(money.format(quote.materialCost),
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.w700)),
+                            ]),
+                          ),
+                        const Divider(height: 22),
+                        if (quote.discount > 0) ...[
+                          Row(children: [
+                            const Expanded(child: Text('Subtotal')),
+                            Text(money.format(quote.subtotal)),
+                          ]),
+                          Row(children: [
+                            const Expanded(child: Text('Desconto')),
+                            Text('-${money.format(quote.discount)}'),
+                          ]),
+                          const SizedBox(height: 4),
+                        ],
+                        Row(children: [
+                          const Expanded(
+                              child: Text('Total',
+                                  style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w800))),
+                          Text(money.format(quote.total),
+                              style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: _brandDark)),
+                        ]),
+                        if (quote.deadlineText.trim().isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text('Prazo: ${quote.deadlineText.trim()}'),
+                          ),
+                        if (quote.paymentText.trim().isNotEmpty)
+                          Text('Pagamento: ${quote.paymentText.trim()}'),
+                        if (quote.notes.trim().isNotEmpty)
+                          Text('Observações: ${quote.notes.trim()}'),
+                        if (quote.convertedTo.isNotEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                                'Este orçamento já virou ${quote.convertedTo}.',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    color: _brandDark)),
+                          ),
+                      ]),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('Situação',
+                  style:
+                      TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 7),
+              Wrap(spacing: 7, runSpacing: 7, children: [
+                for (final status in const [
+                  'aguardando',
+                  'aprovado',
+                  'recusado',
+                  'vencido'
+                ])
+                  ChoiceChip(
+                    label: Text(_quoteStatusLabel(status)),
+                    selected: quote.status == status,
+                    showCheckmark: false,
+                    onSelected: (_) async {
+                      quote.status = status;
+                      await store.save();
+                    },
+                  ),
+              ]),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => _openWhatsApp(
+                    context, quote.phone, _quoteText(store, quote)),
+                icon: const Icon(Icons.chat),
+                label: const Text('Enviar texto no WhatsApp'),
+              ),
+              const SizedBox(height: 9),
+              FilledButton.icon(
+                onPressed: () => _shareQuotePdf(context, store, quote),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('Gerar/compartilhar PDF'),
+              ),
+              const SizedBox(height: 9),
+              OutlinedButton.icon(
+                onPressed: () async {
+                  await Clipboard.setData(
+                      ClipboardData(text: _quoteText(store, quote)));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text('Texto do orçamento copiado.')));
+                  }
+                },
+                icon: const Icon(Icons.copy),
+                label: const Text('Copiar texto'),
+              ),
+              const SizedBox(height: 16),
+              const Text('Quando o cliente aprovar',
+                  style:
+                      TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+              const SizedBox(height: 7),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: quote.convertedTo.isEmpty
+                        ? () => _convertToSale(context, quote)
+                        : null,
+                    icon: const Icon(Icons.point_of_sale_outlined),
+                    label: const Text('Virar venda'),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: quote.convertedTo.isEmpty
+                        ? () => _convertToDebt(context, quote)
+                        : null,
+                    icon: const Icon(Icons.receipt_long_outlined),
+                    label: const Text('Virar fiado'),
+                  ),
+                ),
+              ]),
+              const SizedBox(height: 16),
+              Row(children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      await Navigator.of(context).push(MaterialPageRoute(
+                          builder: (_) => QuoteFormPage(
+                              store: store, existing: quote)));
+                    },
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Editar orçamento'),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Excluir orçamento?'),
+                          content: Text(
+                              'Excluir o orçamento nº ${quote.number} de '
+                              '${quote.customerName}? Vendas e fiados já '
+                              'lançados a partir dele não mudam.'),
+                          actions: [
+                            TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Cancelar')),
+                            FilledButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Excluir')),
+                          ],
+                        ),
+                      );
+                      if (ok != true) return;
+                      store.quotes.removeWhere((q) => q.id == quote.id);
+                      await store.save(allowEmptyQuotes: true);
+                      if (context.mounted) Navigator.of(context).pop();
+                    },
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    label: const Text('Excluir orçamento'),
+                  ),
+                ),
+              ]),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+// Acesso para testes automatizados das contas/texto/PDF/backup.
+String quoteTextForTest(AppStore store, Quote quote) =>
+    _quoteText(store, quote);
+Future<Uint8List> quotePdfForTest(AppStore store, Quote quote) =>
+    _quotePdfBytes(store, quote);
+String backupJsonForTest(AppStore store) => _backupJson(store);
+int restoreBackupQuotesForTest(AppStore store, String content) =>
+    _restoreBackup(store, content).quotes;
+double? parseMoneyForTest(String raw) => _parseMoneyInput(raw);
+
+'''
+if "class QuotesPage" not in s:
+    s = s.rstrip() + "\n\n" + module
+
+for needle in ("Orçamentos", "Novo orçamento", "Enviar texto no WhatsApp",
+               "Gerar/compartilhar PDF", "Copiar texto",
+               "Escolher foto/logo", "Virar venda", "Virar fiado",
+               "grátis até 50 clientes"):
+    if needle not in s:
+        raise SystemExit(f"Correção não localizada (1.16.0): {needle}")
+
+main.write_text(s)
+print("Versão 1.16.0: orçamentos com logo da empresa, envio em texto "
+      "no WhatsApp, PDF profissional e conversão em venda/fiado.")
