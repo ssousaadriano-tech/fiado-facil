@@ -17734,3 +17734,33 @@ _manifest_dir.mkdir(parents=True, exist_ok=True)
     '<data android:mimeType="text/plain"/></intent></queries>\n'
     '</manifest>\n')
 print("Rótulo do ícone Android: Meu Comércio.")
+
+# --- 1.16.2: legenda de busca pedida pelo Adriano ---
+# Nome: Meu Comércio. Legenda: precificação, orçamento, controle de
+# fiado e controle de vendas.
+s = main.read_text()
+s = s.replace(
+    "'Fiado, vendas, orçamentos e preço certo, grátis até 50 clientes.'",
+    "'Precificação, orçamento, controle de fiado e vendas. "
+    "Grátis até 50 clientes.'")
+if "'1.16.1'" not in s:
+    print("::error::Rótulo de versão não localizado (1.16.2).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.16.2).")
+s = s.replace("'1.16.1'", "'1.16.2'")
+for _needle1162 in ("Meu Comércio",
+                    "Precificação, orçamento, controle de fiado e vendas",
+                    "Grátis até 50 clientes"):
+    if _needle1162 not in s:
+        print(f"::error::Correção não localizada (1.16.2): {_needle1162}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.16.2): {_needle1162}")
+_pubspec_1162 = Path("pubspec.yaml")
+_p1162 = _pubspec_1162.read_text()
+if "version: 1.16.1+40" not in _p1162:
+    print("::error::Versão do pubspec não localizada (1.16.2).", flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.16.2).")
+_pubspec_1162.write_text(
+    _p1162.replace("version: 1.16.1+40", "version: 1.16.2+41", 1))
+main.write_text(s)
+print("Versão 1.16.2: legenda Precificação, orçamento, controle de "
+      "fiado e vendas. Grátis até 50 clientes.")

@@ -1,6 +1,6 @@
 # Meu Comércio: Fiado e Vendas
 
-**Fiado, vendas, orçamentos e preço certo, grátis até 50 clientes.**
+**Precificação, orçamento, controle de fiado e vendas. Grátis até 50 clientes.**
 
 > O Fiado Livre agora é **Meu Comércio** (desde a versão 1.16.1).
 
