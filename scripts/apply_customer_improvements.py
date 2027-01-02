@@ -18088,10 +18088,16 @@ _rep164("""    ..writeln('Validade: ${dates.format(quote.validUntil)}')
   }
   buffer.writeln('');""",
         "texto endereço/cidade")
-_rep164("""  if (store.pixKey.trim().isNotEmpty) {
+_rep164("""  if (quote.paymentText.trim().isNotEmpty) {
+    buffer.writeln('Pagamento: ${quote.paymentText.trim()}');
+  }
+  if (store.pixKey.trim().isNotEmpty) {
     buffer.writeln('Pix para pagamento: ${store.pixKey.trim()}');
   }""",
-        """  if (quote.freightText.trim().isNotEmpty) {
+        """  if (quote.paymentText.trim().isNotEmpty) {
+    buffer.writeln('Pagamento: ${quote.paymentText.trim()}');
+  }
+  if (quote.freightText.trim().isNotEmpty) {
     buffer.writeln('Frete: ${quote.freightText.trim()}');
   }
   if (store.pixKey.trim().isNotEmpty) {
