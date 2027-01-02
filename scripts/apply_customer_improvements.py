@@ -18763,3 +18763,335 @@ print("Versão 1.16.5: fonte menor e alinhada nas 7 abas "
       "(Orçamentos em uma linha só) e botões Enviar lista no "
       "WhatsApp / Copiar lista na aba Produtos, enviando só os "
       "produtos visíveis quando há busca.")
+
+# --- 1.16.6: lista de produtos sem Pix e envio para contato no WhatsApp ---
+# Pedido do Adriano com print: na lista de produtos tirar o Pix porque
+# é só lista, deixar o nome da empresa, e ter opção real de enviar no
+# WhatsApp escolhendo o contato (antes só copiava para transferência).
+_s166 = main.read_text()
+
+def _rep166(old, new, label):
+    global _s166
+    if old not in _s166:
+        print(f"::error::Trecho não localizado (1.16.6): {label}",
+              flush=True)
+        raise SystemExit(f"Trecho não localizado (1.16.6): {label}")
+    _s166 = _s166.replace(old, new, 1)
+
+# 1) Lista é só lista: sem linha de Pix. O Pix continua em orçamento,
+# cobrança, relatório e recibos, que usam outras mensagens.
+_rep166(
+    "/// nome da empresa uma vez só, um produto por linha com o preço e\n"
+    "/// Pix apenas quando já houver chave cadastrada.",
+    "/// nome da empresa uma vez só e um produto por linha com o preço.\n"
+    "/// Sem Pix: é só a lista para o cliente escolher.",
+    "comentário da lista sem Pix")
+_rep166(
+    """  if (store.pixKey.trim().isNotEmpty) {
+    buffer
+      ..writeln('')
+      ..writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  buffer.writeln('Qualquer dúvida, é só chamar. Obrigado!');""",
+    """  buffer
+    ..writeln('')
+    ..writeln('Qualquer dúvida, é só chamar. Obrigado!');""",
+    "tirar Pix da lista de produtos")
+
+# 2) Escolha do contato: cliente cadastrado com WhatsApp válido ou
+# número digitado, abrindo o WhatsApp já com a lista pronta. Copiar e
+# compartilhar continuam como opções secundárias, rotuladas.
+_product_whatsapp166 = r'''
+/// Escolha do contato para enviar a lista de produtos: cliente
+/// cadastrado com WhatsApp válido ou número digitado com DDD.
+/// Abre o WhatsApp do contato já com a lista pronta; copiar e
+/// compartilhar ficam como opções secundárias.
+Future<void> _showProductListWhatsAppDialog(
+    BuildContext context, AppStore store, String text) async {
+  final customers = store.customers
+      .where((c) => _normalizePhone(c.phone) != null)
+      .toList()
+    ..sort((a, b) =>
+        a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  final search = TextEditingController();
+  final phone = TextEditingController();
+  String? selectedCustomerId;
+  String? error;
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext, setState) {
+        final query = search.text.trim().toLowerCase();
+        final queryDigits = query.replaceAll(RegExp(r'[^0-9]'), '');
+        final filtered = customers
+            .where((c) =>
+                query.isEmpty ||
+                c.name.toLowerCase().contains(query) ||
+                (queryDigits.isNotEmpty &&
+                    c.phone
+                        .replaceAll(RegExp(r'[^0-9]'), '')
+                        .contains(queryDigits)))
+            .toList();
+        return AlertDialog(
+          title: const Text('Enviar lista no WhatsApp'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                      'Escolha um cliente cadastrado ou digite o '
+                      'número. O WhatsApp abre já com a lista pronta '
+                      'para enviar.'),
+                  if (customers.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: search,
+                      onChanged: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        labelText: 'Buscar cliente cadastrado',
+                        prefixIcon: const Icon(Icons.search),
+                        filled: true,
+                        fillColor: Colors.white,
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      child: filtered.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                  'Nenhum cliente nessa busca. Limpe a '
+                                  'busca ou digite o número abaixo.'),
+                            )
+                          : ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: filtered.length,
+                              itemBuilder: (context, i) {
+                                final customer = filtered[i];
+                                final selected =
+                                    customer.id == selectedCustomerId;
+                                return ListTile(
+                                  dense: true,
+                                  leading: const Icon(
+                                      Icons.person_outline),
+                                  title: Text(customer.name),
+                                  subtitle: Text(customer.phone),
+                                  trailing: selected
+                                      ? const Icon(Icons.check_circle,
+                                          color: _brandDark)
+                                      : null,
+                                  selected: selected,
+                                  onTap: () => setState(() {
+                                    selectedCustomerId = customer.id;
+                                    phone.text = customer.phone;
+                                    error = null;
+                                  }),
+                                );
+                              },
+                            ),
+                    ),
+                  ] else
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text(
+                          'Nenhum cliente com WhatsApp válido '
+                          'cadastrado. Digite o número abaixo.'),
+                    ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: phone,
+                    keyboardType: TextInputType.phone,
+                    onChanged: (_) => setState(() {
+                      selectedCustomerId = null;
+                      error = null;
+                    }),
+                    decoration: InputDecoration(
+                      labelText: 'Número do WhatsApp',
+                      hintText: '(41) 99999-9999',
+                      helperText:
+                          'Com DDD. Ex.: (41) 99999-9999',
+                      errorText: error,
+                      prefixIcon: const Icon(Icons.chat_outlined),
+                      filled: true,
+                      fillColor: Colors.white,
+                      border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      final target = phone.text.trim();
+                      if (_normalizePhone(target) == null) {
+                        setState(() {
+                          error = 'Número inválido. Confira o DDD '
+                              'e o número, ex.: (41) 99999-9999.';
+                        });
+                        return;
+                      }
+                      Navigator.pop(dialogContext);
+                      await _openWhatsApp(context, target, text);
+                    },
+                    icon: const Icon(Icons.chat),
+                    label: const Text(
+                        'Abrir WhatsApp e enviar lista'),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          await Clipboard.setData(
+                              ClipboardData(text: text));
+                          if (dialogContext.mounted) {
+                            Navigator.pop(dialogContext);
+                          }
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context)
+                                .showSnackBar(const SnackBar(
+                                    content: Text(
+                                        'Lista de produtos copiada.')));
+                          }
+                        },
+                        icon: const Icon(Icons.copy),
+                        label: const Text('Copiar lista'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          Navigator.pop(dialogContext);
+                          try {
+                            await SharePlus.instance.share(ShareParams(
+                                text: text,
+                                subject: 'Lista de produtos'));
+                          } catch (_) {
+                            await Clipboard.setData(
+                                ClipboardData(text: text));
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(const SnackBar(
+                                      content: Text(
+                                          'Não deu para abrir o '
+                                          'compartilhamento. A lista '
+                                          'foi copiada: cole no '
+                                          'WhatsApp do cliente.')));
+                            }
+                          }
+                        },
+                        icon: const Icon(Icons.share),
+                        label: const Text('Compartilhar lista'),
+                      ),
+                    ),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  search.dispose();
+  phone.dispose();
+}
+
+/// Aba Produtos: lista cadastrada com nome e preço, busca, novo
+'''
+_rep166(
+    "/// Aba Produtos: lista cadastrada com nome e preço, busca, novo\n",
+    _product_whatsapp166,
+    "escolha de contato da lista")
+
+# Número digitado com prefixo internacional 00 também é aceito
+# (espaços, parênteses e traço já eram ignorados na normalização).
+_rep166(
+    """  var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.startsWith('0')) digits = digits.substring(1);""",
+    """  var digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+  if (digits.startsWith('00')) digits = digits.substring(2);
+  if (digits.startsWith('0')) digits = digits.substring(1);""",
+    "prefixo internacional no telefone")
+
+# Botão principal abre a escolha do contato, em vez de só abrir o
+# compartilhamento genérico (que no aparelho dele só copiou).
+_rep166(
+    """                final text = _productListText(store, visible,
+                    query: _search.text);
+                try {
+                  await SharePlus.instance.share(ShareParams(
+                      text: text, subject: 'Lista de produtos'));
+                } catch (_) {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'Não deu para abrir o compartilhamento. '
+                                'A lista foi copiada: cole no WhatsApp '
+                                'do cliente.')));
+                  }
+                }""",
+    """                final text = _productListText(store, visible,
+                    query: _search.text);
+                await _showProductListWhatsAppDialog(
+                    context, store, text);""",
+    "botão principal abre escolha do contato")
+
+for _needle166 in ("Enviar lista no WhatsApp",
+                   "Abrir WhatsApp e enviar lista",
+                   "Buscar cliente cadastrado",
+                   "Número do WhatsApp",
+                   "Compartilhar lista",
+                   "Copiar lista",
+                   "_showProductListWhatsAppDialog"):
+    if _needle166 not in _s166:
+        print(f"::error::Correção não localizada (1.16.6): {_needle166}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.16.6): {_needle166}")
+
+# A função da lista não pode voltar a citar Pix/chave; as outras
+# mensagens (orçamento, cobrança, recibos) mantêm o Pix.
+_start166 = _s166.index("String _productListText")
+_end166 = _s166.index("/// Escolha do contato para enviar a lista")
+_list_fn166 = _s166[_start166:_end166]
+if "pixKey" in _list_fn166 or "Pix" in _list_fn166:
+    print("::error::Pix ainda presente na lista de produtos (1.16.6).",
+          flush=True)
+    raise SystemExit("Pix ainda presente na lista de produtos (1.16.6).")
+if _s166.count("Pix para pagamento") < 3:
+    print("::error::Pix sumiu das outras mensagens (1.16.6).",
+          flush=True)
+    raise SystemExit("Pix sumiu das outras mensagens (1.16.6).")
+
+if "'1.16.5'" not in _s166:
+    print("::error::Rótulo de versão não localizado (1.16.6).",
+          flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.16.6).")
+_s166 = _s166.replace("'1.16.5'", "'1.16.6'")
+_pubspec_1166 = Path("pubspec.yaml")
+_p1166 = _pubspec_1166.read_text()
+if "version: 1.16.5+44" not in _p1166:
+    print("::error::Versão do pubspec não localizada (1.16.6).",
+          flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.16.6).")
+_pubspec_1166.write_text(
+    _p1166.replace("version: 1.16.5+44", "version: 1.16.6+45", 1))
+main.write_text(_s166)
+print("Versão 1.16.6: lista de produtos sem Pix (só nome da empresa, "
+      "produtos e preços) e envio no WhatsApp escolhendo cliente "
+      "cadastrado ou digitando o número, com copiar/compartilhar "
+      "como opções secundárias.")
