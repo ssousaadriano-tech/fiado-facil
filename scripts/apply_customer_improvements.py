@@ -17764,3 +17764,271 @@ _pubspec_1162.write_text(
 main.write_text(s)
 print("Versão 1.16.2: legenda Precificação, orçamento, controle de "
       "fiado e vendas. Grátis até 50 clientes.")
+
+
+# --- 1.16.3: campo da logo impossível de não achar ---
+# Adriano, ao receber a 1.16.2: "Nao veio campo da pessoa colocar logo
+# da empresa". O campo existia, mas ficava depois do card alto
+# "Estabelecimento e Pix", abaixo da dobra da Gestão. Agora: card
+# "Logo da empresa" como primeiro item da Gestão, com prévia/espaço
+# vazio e botões rotulados, e atalho "Logo da empresa" no topo da aba
+# Orçamentos abrindo o mesmo lugar. Dados/backup/package inalterados.
+s = main.read_text()
+
+def _rep163(old, new, label):
+    global s
+    if old not in s:
+        print(f"::error::Trecho não localizado (1.16.3): {label}", flush=True)
+        raise SystemExit(f"Trecho não localizado (1.16.3): {label}")
+    s = s.replace(old, new, 1)
+
+# Tira a seção antiga da logo (depois do card do Pix); a explicação de
+# Orçamentos continua antes de Cobrança.
+_logo_old_start = s.find("      _sectionTitle('Foto / logo da empresa'),")
+_logo_old_end = s.find("      _sectionTitle('Cobrança'),", _logo_old_start)
+if _logo_old_start < 0 or _logo_old_end < 0:
+    print("::error::Seção antiga da logo não localizada (1.16.3).", flush=True)
+    raise SystemExit("Seção antiga da logo não localizada (1.16.3).")
+_orcamentos_texto163 = """      _sectionTitle('Orçamentos'),
+      const Text('Monte orçamentos com itens, mão de obra, desconto e '
+          'validade na aba Orçamentos, na barra de baixo. Envie para o '
+          'cliente em texto no WhatsApp ou em PDF profissional com a '
+          'sua logo, e quando aprovar, vire venda ou fiado sem digitar '
+          'de novo.'),
+"""
+s = s[:_logo_old_start] + _orcamentos_texto163 + s[_logo_old_end:]
+
+# Card da logo como primeiro item da Gestão, antes do card
+# "Estabelecimento e Pix".
+_logo_card163 = r'''      Card(
+        color: Colors.white,
+        margin: EdgeInsets.zero,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0xFF138442), width: 1.4),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(children: [
+                  Icon(Icons.image_outlined, color: Color(0xFF176B37)),
+                  SizedBox(width: 8),
+                  Text('Logo da empresa',
+                      style: TextStyle(
+                          fontSize: 19, fontWeight: FontWeight.bold)),
+                ]),
+                const SizedBox(height: 6),
+                const Text('Coloque aqui a foto ou logo da sua empresa. '
+                    'Ela aparece no PDF profissional dos orçamentos, '
+                    'junto do nome do estabelecimento.'),
+                const SizedBox(height: 12),
+                Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 92,
+                        height: 92,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFE5F5E9),
+                          borderRadius: BorderRadius.circular(12),
+                          border:
+                              Border.all(color: const Color(0xFF9CCC9C)),
+                        ),
+                        child: _logoBytes(store) == null
+                            ? const Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.image_outlined,
+                                      color: Color(0xFF176B37)),
+                                  SizedBox(height: 4),
+                                  Text('Sem logo\nainda',
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 12)),
+                                ],
+                              )
+                            : ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.memory(_logoBytes(store)!,
+                                    fit: BoxFit.contain),
+                              ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: () async {
+                                  await _pickShopLogo(context, store);
+                                  if (mounted) setState(() {});
+                                },
+                                icon:
+                                    const Icon(Icons.photo_library_outlined),
+                                label: Text(_logoBytes(store) == null
+                                    ? 'Escolher foto/logo'
+                                    : 'Trocar logo'),
+                              ),
+                              if (_logoBytes(store) != null) ...[
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: () async {
+                                    store.shopLogoBase64 = '';
+                                    await store.save();
+                                    if (mounted) setState(() {});
+                                    if (context.mounted) {
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(const SnackBar(
+                                              content: Text(
+                                                  'Logo removida dos orçamentos.')));
+                                    }
+                                  },
+                                  icon: const Icon(Icons.delete_outline,
+                                      color: Colors.red),
+                                  label: const Text('Remover logo'),
+                                ),
+                              ],
+                            ]),
+                      ),
+                    ]),
+              ]),
+        ),
+      ),
+      const SizedBox(height: 14),
+'''
+_pix_anchor163 = s.find("Text('Estabelecimento e Pix'")
+_pix_card_start163 = s.rfind("      Card(", 0, _pix_anchor163)
+if _pix_anchor163 < 0 or _pix_card_start163 < 0:
+    print("::error::Card Estabelecimento e Pix não localizado (1.16.3).",
+          flush=True)
+    raise SystemExit("Card Estabelecimento e Pix não localizado (1.16.3).")
+s = s[:_pix_card_start163] + _logo_card163 + s[_pix_card_start163:]
+
+# Mesmo lugar, aberto pelo atalho da aba Orçamentos.
+_logo_dialog163 = r'''
+/// Colocar/trocar/remover a logo da empresa (atalho da aba Orçamentos;
+/// o mesmo card fica no topo da Gestão).
+Future<void> _showLogoDialog(BuildContext context, AppStore store) async {
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          final logo = _logoBytes(store);
+          return AlertDialog(
+            title: const Text('Logo da empresa'),
+            content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Coloque aqui a foto ou logo da sua '
+                      'empresa. Ela aparece no PDF profissional dos '
+                      'orçamentos.'),
+                  const SizedBox(height: 12),
+                  Container(
+                    height: 110,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFE5F5E9),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFF9CCC9C)),
+                    ),
+                    child: logo == null
+                        ? const Center(child: Text('Sem logo ainda'))
+                        : ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.memory(logo, fit: BoxFit.contain),
+                          ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      await _pickShopLogo(context, store);
+                      setDialogState(() {});
+                    },
+                    icon: const Icon(Icons.photo_library_outlined),
+                    label: Text(logo == null
+                        ? 'Escolher foto/logo'
+                        : 'Trocar logo'),
+                  ),
+                  if (logo != null) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        store.shopLogoBase64 = '';
+                        await store.save();
+                        setDialogState(() {});
+                      },
+                      icon: const Icon(Icons.delete_outline,
+                          color: Colors.red),
+                      label: const Text('Remover logo'),
+                    ),
+                  ],
+                ]),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Fechar'),
+              ),
+            ],
+          );
+        },
+      );
+    },
+  );
+}
+
+'''
+_rep163("class QuotesPage extends StatefulWidget {",
+        _logo_dialog163 + "class QuotesPage extends StatefulWidget {",
+        "diálogo da logo")
+
+# Atalho visível no topo da aba Orçamentos, antes dos filtros.
+_logo_shortcut163 = r'''      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+        child: SizedBox(
+          width: double.infinity,
+          child: OutlinedButton.icon(
+            onPressed: () async {
+              await _showLogoDialog(context, store);
+              if (mounted) setState(() {});
+            },
+            icon: const Icon(Icons.image_outlined),
+            label: Text(_logoBytes(store) == null
+                ? 'Logo da empresa'
+                : 'Logo da empresa — trocar ou remover'),
+          ),
+        ),
+      ),
+'''
+_rep163("      Padding(\n        padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),",
+        _logo_shortcut163 +
+        "      Padding(\n        padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),",
+        "atalho da logo em Orçamentos")
+
+for _needle163 in ("Logo da empresa", "Escolher foto/logo", "Trocar logo",
+                   "Remover logo", "Sem logo"):
+    if _needle163 not in s:
+        print(f"::error::Correção não localizada (1.16.3): {_needle163}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.16.3): {_needle163}")
+if "Foto / logo da empresa" in s or "Trocar foto/logo" in s:
+    print("::error::Seção antiga da logo ainda presente (1.16.3).",
+          flush=True)
+    raise SystemExit("Seção antiga da logo ainda presente (1.16.3).")
+
+if "'1.16.2'" not in s:
+    print("::error::Rótulo de versão não localizado (1.16.3).", flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.16.3).")
+s = s.replace("'1.16.2'", "'1.16.3'")
+_pubspec_1163 = Path("pubspec.yaml")
+_p1163 = _pubspec_1163.read_text()
+if "version: 1.16.2+41" not in _p1163:
+    print("::error::Versão do pubspec não localizada (1.16.3).", flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.16.3).")
+_pubspec_1163.write_text(
+    _p1163.replace("version: 1.16.2+41", "version: 1.16.3+42", 1))
+main.write_text(s)
+print("Versão 1.16.3: card Logo da empresa no topo da Gestão e atalho "
+      "na aba Orçamentos, com Escolher foto/logo, Trocar logo e "
+      "Remover logo.")
