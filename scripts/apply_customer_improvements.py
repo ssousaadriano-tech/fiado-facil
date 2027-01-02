@@ -18492,3 +18492,274 @@ print("Versão 1.16.4: PDF do orçamento no modelo enviado (dados do "
       "cliente com endereço/cidade, itens numerados, valor total em "
       "destaque, condições com frete, observações), sem copiar a marca "
       "do modelo.")
+
+# --- 1.16.5: abas alinhadas + enviar lista de produtos no WhatsApp ---
+# Pedidos do Adriano com print da barra inferior: "Orçamentos" quebrava
+# em duas linhas e desalinhava as 7 abas; e a lista de produtos precisa
+# poder ser enviada ao cliente no WhatsApp quando ele pedir.
+_s165 = main.read_text()
+
+def _rep165(old, new, label):
+    global _s165
+    if old not in _s165:
+        print(f"::error::Trecho não localizado (1.16.5): {label}",
+              flush=True)
+        raise SystemExit(f"Trecho não localizado (1.16.5): {label}")
+    _s165 = _s165.replace(old, new, 1)
+
+# 1) Rótulos das 7 abas em uma linha só, mesma altura: fonte 9
+# (era 10,5 e "Orçamentos" quebrava) com redução automática só do
+# nome que não couber na largura da aba, para nunca quebrar nem
+# desalinhar; aba ativa continua em destaque.
+_nav_helper165 = r'''
+/// Aba da barra inferior com ícone e nome em uma linha só: a fonte
+/// é menor (9) e o nome reduz sozinho se a tela for estreita, em
+/// vez de quebrar em duas linhas e desalinhar as 7 abas.
+Widget _navTabIcon(IconData icon, String label, bool selected) {
+  final color = selected ? _brandDark : _muted;
+  return Column(mainAxisSize: MainAxisSize.min, children: [
+    Icon(icon, size: 23, color: color),
+    const SizedBox(height: 2),
+    SizedBox(
+      width: 52,
+      height: 11,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(label,
+            maxLines: 1,
+            softWrap: false,
+            style: TextStyle(
+                fontSize: 9,
+                height: 1,
+                letterSpacing: -0.2,
+                fontWeight:
+                    selected ? FontWeight.w800 : FontWeight.w600,
+                color: color)),
+      ),
+    ),
+  ]);
+}
+
+NavigationDestination _navTab(
+        IconData icon, IconData selectedIcon, String label, bool selected) =>
+    NavigationDestination(
+      icon: _navTabIcon(icon, label, selected),
+      selectedIcon: _navTabIcon(selectedIcon, label, true),
+      label: '',
+      tooltip: label,
+    );
+
+class HomePage extends StatefulWidget {
+'''
+_rep165("class HomePage extends StatefulWidget {\n", _nav_helper165,
+        "aba com nome em uma linha")
+_rep165(
+    """        bottomNavigationBar: NavigationBar(labelTextStyle: WidgetStateProperty.all(const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600)), selectedIndex: index, onDestinationSelected: (v) => setState(() {
+              index = v;
+              if (v == 2) customersFilter = 'todos';
+            }),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Início'),
+            NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Vendas'),
+            NavigationDestination(icon: Icon(Icons.people_outline), selectedIcon: Icon(Icons.people), label: 'Clientes'),
+            NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Produtos'),
+            NavigationDestination(icon: Icon(Icons.request_quote_outlined), selectedIcon: Icon(Icons.request_quote), label: 'Orçamentos'),
+            NavigationDestination(icon: Icon(Icons.sell_outlined), selectedIcon: Icon(Icons.sell), label: 'Preço'),
+            NavigationDestination(icon: Icon(Icons.calculate_outlined), selectedIcon: Icon(Icons.calculate), label: 'Gestão'),
+          ]),""",
+    """        bottomNavigationBar: NavigationBar(
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+          selectedIndex: index,
+          onDestinationSelected: (v) => setState(() {
+            index = v;
+            if (v == 2) customersFilter = 'todos';
+          }),
+          destinations: [
+            _navTab(Icons.home_outlined, Icons.home, 'Início', index == 0),
+            _navTab(Icons.point_of_sale_outlined, Icons.point_of_sale,
+                'Vendas', index == 1),
+            _navTab(Icons.people_outline, Icons.people, 'Clientes',
+                index == 2),
+            _navTab(Icons.inventory_2_outlined, Icons.inventory_2,
+                'Produtos', index == 3),
+            _navTab(Icons.request_quote_outlined, Icons.request_quote,
+                'Orçamentos', index == 4),
+            _navTab(Icons.sell_outlined, Icons.sell, 'Preço', index == 5),
+            _navTab(Icons.calculate_outlined, Icons.calculate, 'Gestão',
+                index == 6),
+          ],
+        ),""",
+    "barra inferior alinhada")
+
+# 2) Texto da lista de produtos: nome da empresa uma vez só, um
+# produto por linha com preço, Pix só quando já cadastrado. Com
+# busca ativa, a mensagem diz que é só o resultado da busca.
+_product_list165 = r'''
+/// Texto da lista de produtos para enviar ao cliente no WhatsApp:
+/// nome da empresa uma vez só, um produto por linha com o preço e
+/// Pix apenas quando já houver chave cadastrada.
+String _productListText(AppStore store, List<Product> visible,
+    {required String query}) {
+  final buffer = StringBuffer();
+  if (store.shopName.trim().isNotEmpty) {
+    buffer.writeln('*${store.shopName.trim()}*');
+  }
+  buffer.writeln('*Lista de produtos*');
+  if (query.trim().isNotEmpty) {
+    buffer.writeln('(produtos da busca: ${query.trim()})');
+  }
+  buffer.writeln('');
+  for (final product in visible) {
+    buffer.writeln('• ${product.name} — ${money.format(product.price)}');
+  }
+  if (store.pixKey.trim().isNotEmpty) {
+    buffer
+      ..writeln('')
+      ..writeln('Pix para pagamento: ${store.pixKey.trim()}');
+  }
+  buffer.writeln('Qualquer dúvida, é só chamar. Obrigado!');
+  return buffer.toString().trim();
+}
+
+/// Aba Produtos: lista cadastrada com nome e preço, busca, novo
+'''
+_rep165(
+    "/// Aba Produtos: lista cadastrada com nome e preço, busca, novo\n",
+    _product_list165,
+    "texto da lista de produtos")
+
+# Botões visíveis logo abaixo da busca: enviar a lista (só os
+# produtos visíveis/filtrados) ou copiar. Lista vazia avisa em vez
+# de compartilhar texto vazio.
+_product_buttons165 = r'''      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+        child: Row(children: [
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: () async {
+                if (visible.isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                      content: Text(store.products.isEmpty
+                          ? 'Nenhum produto cadastrado para enviar. '
+                              'Toque em Novo produto e cadastre o '
+                              'primeiro, com nome e preço.'
+                          : 'Nenhum produto nessa busca para enviar. '
+                              'Limpe a busca para enviar a lista '
+                              'inteira.')));
+                  return;
+                }
+                final text = _productListText(store, visible,
+                    query: _search.text);
+                try {
+                  await SharePlus.instance.share(ShareParams(
+                      text: text, subject: 'Lista de produtos'));
+                } catch (_) {
+                  await Clipboard.setData(ClipboardData(text: text));
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text(
+                                'Não deu para abrir o compartilhamento. '
+                                'A lista foi copiada: cole no WhatsApp '
+                                'do cliente.')));
+                  }
+                }
+              },
+              icon: const Icon(Icons.chat),
+              label: const Text('Enviar lista no WhatsApp',
+                  maxLines: 1, softWrap: false),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              if (visible.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text(store.products.isEmpty
+                        ? 'Nenhum produto cadastrado para copiar. '
+                            'Toque em Novo produto e cadastre o '
+                            'primeiro, com nome e preço.'
+                        : 'Nenhum produto nessa busca para copiar. '
+                            'Limpe a busca para copiar a lista '
+                            'inteira.')));
+                return;
+              }
+              await Clipboard.setData(ClipboardData(
+                  text: _productListText(store, visible,
+                      query: _search.text)));
+              if (context.mounted) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                        content: Text('Lista de produtos copiada.')));
+              }
+            },
+            icon: const Icon(Icons.copy),
+            label: const Text('Copiar lista',
+                maxLines: 1, softWrap: false),
+          ),
+        ]),
+      ),
+      if (query.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              visible.isEmpty
+                  ? 'Busca ativa: nenhum produto para enviar.'
+                  : 'Busca ativa: vai enviar só '
+                      '${visible.length == 1 ? 'o produto' : 'os ${visible.length} produtos'} '
+                      'desta busca. Limpe a busca para enviar a '
+                      'lista inteira.',
+              style: const TextStyle(fontSize: 12.5, color: _muted),
+            ),
+          ),
+        ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            store.products.isEmpty
+'''
+_rep165(
+    """      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            store.products.isEmpty
+""",
+    _product_buttons165,
+    "botões enviar/copiar lista de produtos")
+
+for _needle165 in ("Enviar lista no WhatsApp", "Copiar lista",
+                   "Lista de produtos", "fontSize: 9,",
+                   "'Orçamentos', index == 4", "BoxFit.scaleDown"):
+    if _needle165 not in _s165:
+        print(f"::error::Correção não localizada (1.16.5): {_needle165}",
+              flush=True)
+        raise SystemExit(f"Correção não localizada (1.16.5): {_needle165}")
+if "fontSize: 10.5, fontWeight: FontWeight.w600" in _s165:
+    print("::error::Fonte antiga das abas ainda presente (1.16.5).",
+          flush=True)
+    raise SystemExit("Fonte antiga das abas ainda presente (1.16.5).")
+
+if "'1.16.4'" not in _s165:
+    print("::error::Rótulo de versão não localizado (1.16.5).",
+          flush=True)
+    raise SystemExit("Rótulo de versão não localizado (1.16.5).")
+_s165 = _s165.replace("'1.16.4'", "'1.16.5'")
+_pubspec_1165 = Path("pubspec.yaml")
+_p1165 = _pubspec_1165.read_text()
+if "version: 1.16.4+43" not in _p1165:
+    print("::error::Versão do pubspec não localizada (1.16.5).",
+          flush=True)
+    raise SystemExit("Versão do pubspec não localizada (1.16.5).")
+_pubspec_1165.write_text(
+    _p1165.replace("version: 1.16.4+43", "version: 1.16.5+44", 1))
+main.write_text(_s165)
+print("Versão 1.16.5: fonte menor e alinhada nas 7 abas "
+      "(Orçamentos em uma linha só) e botões Enviar lista no "
+      "WhatsApp / Copiar lista na aba Produtos, enviando só os "
+      "produtos visíveis quando há busca.")

@@ -7,7 +7,8 @@
 Aplicativo de controle de fiado e gestão financeira para comerciantes:
 clientes, compras com data e vencimento, cobrança pelo WhatsApp com Pix,
 extrato/recibo, alertas de vencimento, vendas do dia, orçamentos em
-texto no WhatsApp e PDF profissional com logo da empresa, precificação
+texto no WhatsApp e PDF profissional com logo da empresa, lista de
+produtos com preços para enviar no WhatsApp, precificação
 e backup dos dados. Grátis até 50 clientes, sem login e sem propaganda
 no básico — os dados ficam no aparelho.
 
